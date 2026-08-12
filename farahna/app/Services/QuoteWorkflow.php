@@ -97,7 +97,10 @@ final class QuoteWorkflow
                 ->where(fn ($q) => $q->where('time_slot', $version->time_slot)
                     ->orWhere('time_slot', 'full_day')
                     ->when($version->time_slot === 'full_day', fn ($q) => $q->orWhereIn('time_slot', ['daytime', 'evening'])))
-                ->exists();
+                // A locking read bypasses a stale REPEATABLE READ snapshot after
+                // waiting on the vendor row and sees the winning transaction's hold.
+                ->lockForUpdate()
+                ->first();
 
             $conflictingBooking = Booking::query()
                 ->where('vendor_id', $quote->vendor_id)
@@ -106,7 +109,8 @@ final class QuoteWorkflow
                 ->where(fn ($q) => $q->where('time_slot', $version->time_slot)
                     ->orWhere('time_slot', 'full_day')
                     ->when($version->time_slot === 'full_day', fn ($q) => $q->orWhereIn('time_slot', ['daytime', 'evening'])))
-                ->exists();
+                ->lockForUpdate()
+                ->first();
 
             if ($conflictingHold || $conflictingBooking) {
                 throw ValidationException::withMessages(['availability' => ['This resource is no longer available for that date and time.']]);
