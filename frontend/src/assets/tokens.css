@@ -1,0 +1,84 @@
+/* =====================================================================
+   Farahna — Design Tokens  ("soft romantic blush" — from prototype design)
+   Single source of truth for colour, type, spacing, radius, elevation.
+   Consumed by Tailwind (tailwind.config.js) and components directly.
+   ===================================================================== */
+
+:root {
+  /* ---- Brand (blush) ---- */
+  --color-primary-900: #8E3B58; /* deepest rose */
+  --color-primary-700: #B4607C; /* accent-deep — primary buttons, links, emphasis */
+  --color-primary-500: #D8859B; /* accent — fills, rings, active chips, badges */
+  --color-primary-100: #F6DDE2; /* soft tint — chip / section backgrounds */
+  --color-primary-050: #FCF1F4; /* lightest wash */
+  --color-secondary-500: #C2A14D; /* gold — ratings, "Popular" */
+  --color-secondary-100: #F2E6C9;
+
+  /* ---- Neutrals (warm) ---- */
+  --color-ink-900: #3A2B30;  /* headings */
+  --color-ink-700: #4A373D;  /* body */
+  --color-ink-500: #6F5B61;  /* muted body / nav */
+  --color-ink-300: #9A8A8F;  /* placeholder / faint */
+  --color-line-200: #ECDFE2; /* hairlines, borders */
+  --color-surface-100: #FFFFFF; /* cards */
+  --color-surface-050: #FCF7F6; /* page background */
+
+  /* ---- Semantic ---- */
+  --color-success-600: #1F7A54;
+  --color-warning-600: #9A6A1E;
+  --color-danger-600:  #B3261E;
+  --color-info-600:    #2A6F97;
+
+  /* availability */
+  --avail-available-fg: #1F7A54; --avail-available-bg: #E4F2EB;
+  --avail-limited-fg:   #9A6A1E; --avail-limited-bg:   #FAF1DD;
+  --avail-booked-fg:    #B3261E; --avail-booked-bg:    #FBE7E5;
+
+  /* card placeholder tints (decorative) */
+  --tint-blush: linear-gradient(150deg, #f6dde2, #efc7cf);
+  --tint-sand:  linear-gradient(150deg, #f0e4d6, #e4d0bb);
+  --tint-mauve: linear-gradient(150deg, #e7dced, #d6c4e0);
+  --tint-sage:  linear-gradient(150deg, #dde7dd, #c4d6c6);
+  --tint-rose:  linear-gradient(150deg, #f5d6d9, #e9b9bf);
+
+  /* ---- Typography ---- */
+  --font-display: "Cormorant Garamond", "Reem Kufi", Georgia, serif;
+  --font-body:    "Plus Jakarta Sans", "Tajawal", system-ui, sans-serif;
+
+  --text-display: 3.2rem;    --lh-display: 3.4rem;   /* hero serif */
+  --text-h1: 2.4rem;         --lh-h1: 2.7rem;
+  --text-h2: 1.9rem;         --lh-h2: 2.2rem;
+  --text-h3: 1.5rem;         --lh-h3: 1.9rem;
+  --text-h4: 1.22rem;        --lh-h4: 1.5rem;
+  --text-body-lg: 1.0625rem; --lh-body-lg: 1.75rem;
+  --text-body: 0.9375rem;    --lh-body: 1.5rem;
+  --text-body-sm: 0.8125rem; --lh-body-sm: 1.25rem;
+  --text-label: 0.8125rem;   --lh-label: 1rem;
+
+  /* ---- Spacing (4px base) ---- */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px;--space-16: 64px;--space-20: 80px;
+
+  /* ---- Radius ---- */
+  --radius-sm: 13px; --radius-md: 16px; --radius-lg: 20px; --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* ---- Elevation (rose-tinted) ---- */
+  --elevation-1: 0 1px 2px rgba(120,70,80,.05), 0 4px 14px rgba(150,90,105,.06);
+  --elevation-2: 0 6px 18px rgba(150,90,105,.10), 0 18px 50px rgba(150,90,105,.10);
+  --elevation-3: 0 20px 60px rgba(140,80,95,.18);
+
+  /* ---- Motion ---- */
+  --motion-fast: 120ms; --motion-base: 200ms; --motion-slow: 320ms;
+  --easing-standard: cubic-bezier(.2, 0, 0, 1);
+}
+
+/* Arabic typography: elegant Kufi display + Tajawal body */
+[lang="ar"] {
+  --font-display: "Reem Kufi", "Tajawal", system-ui, sans-serif;
+  --font-body:    "Tajawal", system-ui, sans-serif;
+}
+
+/* RTL is driven by <html dir="rtl">; components use logical properties
+   (margin-inline, padding-inline, inset-inline) so they mirror automatically. */

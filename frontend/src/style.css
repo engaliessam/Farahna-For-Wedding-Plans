@@ -1,0 +1,81 @@
+@import './assets/tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: var(--font-body);
+    color: var(--color-ink-700);
+    background: var(--color-surface-050);
+    font-size: var(--text-body);
+    line-height: var(--lh-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Cormorant Garamond is a high-contrast serif — nudge weight + spacing so
+     headings read elegant rather than thin. */
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    color: var(--color-ink-900);
+    font-weight: 600;
+    letter-spacing: .005em;
+  }
+  ::selection { background: var(--color-primary-500); color: #fff; }
+  :focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
+}
+
+@layer components {
+  /* Decorative tinted placeholder with the signature diagonal stripe.
+     Used as an image fallback and on cards without a real photo. */
+  .ph {
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background-size: cover;
+    background-position: center;
+  }
+  .ph::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: repeating-linear-gradient(45deg, transparent 0 11px, rgba(255, 255, 255, .16) 11px 22px);
+  }
+  .ph-cap {
+    font-family: ui-monospace, 'SF Mono', monospace;
+    font-size: .7rem;
+    letter-spacing: .05em;
+    color: rgba(80, 50, 58, .42);
+    text-transform: uppercase;
+    position: relative;
+    z-index: 1;
+  }
+  .tint-blush { background: var(--tint-blush); }
+  .tint-sand  { background: var(--tint-sand); }
+  .tint-mauve { background: var(--tint-mauve); }
+  .tint-sage  { background: var(--tint-sage); }
+  .tint-rose  { background: var(--tint-rose); }
+
+  /* badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: .72rem; font-weight: 700; padding: 5px 11px;
+    border-radius: 999px; backdrop-filter: blur(6px);
+  }
+  .badge-popular  { background: color-mix(in oklab, var(--color-secondary-500) 22%, #fff); color: #8a6d1f; }
+  .badge-verified { background: color-mix(in oklab, var(--color-primary-500) 18%, #fff); color: var(--color-primary-700); }
+
+  /* compare toggle (on cards) */
+  .cmp-toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: color-mix(in oklab, #fff 92%, transparent);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--color-line-200);
+    color: var(--color-ink-700);
+    font-weight: 600; font-size: .82rem;
+    padding: 8px; border-radius: 999px; transition: .15s;
+  }
+  .cmp-toggle:hover { border-color: var(--color-primary-500); color: var(--color-primary-700); }
+  .cmp-toggle.on { background: var(--color-primary-500); border-color: var(--color-primary-500); color: #fff; }
+}

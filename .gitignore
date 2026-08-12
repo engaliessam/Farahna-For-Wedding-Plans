@@ -3,6 +3,25 @@ node_modules/
 npm-debug.log
 yarn-error.log
 
+# Environment and local credentials
+.env
+.env.*
+!.env.example
+
+# Generated output and local state
+dist/
+coverage/
+*.sqlite
+*.sqlite-*
+*.log
+.phpunit.cache/
+.phpunit.result.cache
+
+# Legacy root-level Laravel scaffold superseded by /farahna
+/composer.json
+/composer.lock
+/routes/
+
 # Laravel 4 specific
 bootstrap/compiled.php
 app/storage/

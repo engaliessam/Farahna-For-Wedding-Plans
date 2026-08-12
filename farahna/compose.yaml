@@ -1,0 +1,148 @@
+name: farahna
+
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-local}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_KEY: ${APP_KEY:-}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  APP_LOCALE: ${APP_LOCALE:-ar}
+  APP_FALLBACK_LOCALE: ${APP_FALLBACK_LOCALE:-en}
+  LOG_CHANNEL: stderr
+  DB_CONNECTION: pgsql
+  DB_HOST: postgres
+  DB_PORT: 5432
+  DB_DATABASE: ${DB_DATABASE:-farahna}
+  DB_USERNAME: ${DB_USERNAME:-farahna}
+  DB_PASSWORD: ${DB_PASSWORD:-farahna_dev}
+  CACHE_STORE: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  FILESYSTEM_DISK: local
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+  SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:8080}
+  SESSION_DOMAIN: ${SESSION_DOMAIN:-localhost}
+  SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+  BOOKING_HOLD_MINUTES: ${BOOKING_HOLD_MINUTES:-30}
+  MARKETPLACE_CURRENCY: EGP
+  WAIT_FOR_DATABASE: "true"
+
+x-app-service: &app-service
+  image: farahna-api:${IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: app
+  restart: unless-stopped
+  environment: *app-environment
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    - app_storage:/var/www/html/storage
+  networks: [farahna]
+
+services:
+  frontend:
+    image: farahna-frontend:${IMAGE_TAG:-local}
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [farahna]
+
+  backend:
+    image: farahna-nginx:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+
+  app:
+    <<: *app-service
+    environment:
+      <<: *app-environment
+      RUN_MIGRATIONS: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "php -r '$$s=@fsockopen(\"127.0.0.1\",9000,$$e,$$m,2); exit($$s?0:1);'"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 30s
+
+  queue:
+    <<: *app-service
+    command: ["php", "artisan", "queue:work", "redis", "--sleep=1", "--tries=3", "--backoff=10", "--timeout=90", "--max-time=3600"]
+    stop_grace_period: 95s
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app-service
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-farahna}
+      POSTGRES_USER: ${DB_USERNAME:-farahna}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-farahna_dev}
+    ports:
+      - "${DB_PORT_FORWARD:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-farahna} -d ${DB_DATABASE:-farahna}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=768MB"]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT_FORWARD:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks: [farahna]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  farahna:
+    driver: bridge
+
+volumes:
+  app_storage:
+  postgres_data:
+  redis_data:
