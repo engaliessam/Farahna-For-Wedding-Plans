@@ -55,6 +55,8 @@ return [
     // Claude (App\Services\Ai\AiClient). No key = every AI feature uses its
     // rule-based fallback. Key lives in the server env only.
     'anthropic' => [
+        // Which AI answers the text features: anthropic (Claude) or gemini (free tier for testing).
+        'provider' => env('AI_PROVIDER', 'anthropic'),
         'key' => env('ANTHROPIC_API_KEY'),
         'model' => env('AI_MODEL', 'claude-opus-5-5'),
         'enabled' => env('AI_ENABLED', true),
@@ -65,6 +67,15 @@ return [
         // USD per 1M tokens, for the usage log's cost estimate.
         'price_input' => (float) env('AI_PRICE_INPUT', 4.0),
         'price_output' => (float) env('AI_PRICE_OUTPUT', 20.0),
+    ],
+
+    // Google Gemini, used when AI_PROVIDER=gemini. Quotas and AI_ENABLED above still apply.
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
+        'endpoint' => env('GEMINI_ENDPOINT', 'https://generativelanguage.googleapis.com/v1beta/models'),
+        'price_input' => (float) env('GEMINI_PRICE_INPUT', 0),
+        'price_output' => (float) env('GEMINI_PRICE_OUTPUT', 0),
     ],
 
     // Dress virtual try-on (FASHN v1.6 on fal.ai). No key = feature hidden.

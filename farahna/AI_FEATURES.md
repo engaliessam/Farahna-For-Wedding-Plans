@@ -89,3 +89,7 @@ Build order: **#1 planner, #4 inquiry replies**, then #2, #8, #5, #6, #7. **#3 t
 
 ## Out of scope for v1
 Voice input, WhatsApp bot, auto-sending anything on a vendor's behalf, AI-generated images other than try-on.
+
+## Provider switch (added 2026-12-04)
+
+`AI_PROVIDER=anthropic` (default, Claude via the official SDK) or `AI_PROVIDER=gemini` (Google Gemini `generateContent` with `responseJsonSchema`, `GEMINI_API_KEY`, model `GEMINI_MODEL`, default `gemini-3.8-flash`, which is on Gemini's free tier). Same quotas, same fallbacks, same usage log. Gemini is meant for free testing; its Egyptian Arabic is weaker than Claude's, so compare before launch. Try-on is unaffected (always fal.ai). Tests: tests/Feature/AiGeminiProviderTest.php.

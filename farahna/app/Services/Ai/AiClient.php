@@ -7,11 +7,13 @@ use Anthropic\Core\Exceptions\APIException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * The single place Farahna talks to Claude.
+ * The single place Farahna talks to an AI model: Claude by default, or Google
+ * Gemini when AI_PROVIDER=gemini (handy for free testing).
  *
  * Every feature asks for structured JSON through json(). When there is no key,
  * AI is switched off, the daily quota is spent, or the API fails, json() returns
@@ -22,15 +24,22 @@ class AiClient
 {
     private ?Client $client = null;
 
+    public function provider(): string
+    {
+        return config('services.anthropic.provider') === 'gemini' ? 'gemini' : 'anthropic';
+    }
+
     public function enabled(): bool
     {
         return filter_var(config('services.anthropic.enabled'), FILTER_VALIDATE_BOOL)
-            && filled(config('services.anthropic.key'));
+            && filled(config('services.'.$this->provider().'.key'));
     }
 
     public function model(): string
     {
-        return (string) config('services.anthropic.model', 'claude-opus-5-5');
+        return $this->provider() === 'gemini'
+            ? (string) config('services.gemini.model', 'gemini-3.8-flash')
+            : (string) config('services.anthropic.model', 'claude-opus-5-5');
     }
 
     /**
@@ -69,6 +78,10 @@ class AiClient
     ): ?array {
         if (! $this->enabled() || $messages === []) {
             return null;
+        }
+
+        if ($this->provider() === 'gemini') {
+            return $this->geminiJson($feature, $system, $messages, $schema, $maxTokens, $context);
         }
 
         $started = microtime(true);
@@ -135,6 +148,74 @@ class AiClient
         }
     }
 
+    /**
+     * Gemini generateContent with a JSON schema. Same contract as json():
+     * decoded array on success, null (and a fallback) on any problem.
+     */
+    private function geminiJson(string $feature, string $system, array $messages, array $schema, int $maxTokens, array $context): ?array
+    {
+        $started = microtime(true);
+        $usage = ['in' => 0, 'out' => 0];
+
+        try {
+            $response = Http::withHeaders(['x-goog-api-key' => (string) config('services.gemini.key')])
+                ->acceptJson()
+                ->timeout((int) config('services.anthropic.timeout', 45))
+                ->retry(2, 500, fn ($e) => $e instanceof \Illuminate\Http\Client\RequestException && in_array($e->response->status(), [429, 500, 503], true), throw: false)
+                ->post(rtrim((string) config('services.gemini.endpoint'), '/').'/'.$this->model().':generateContent', [
+                    'systemInstruction' => ['parts' => [['text' => $system]]],
+                    'contents' => array_map(fn ($m) => [
+                        'role' => $m['role'] === 'assistant' ? 'model' : 'user',
+                        'parts' => [['text' => (string) $m['content']]],
+                    ], $messages),
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'responseJsonSchema' => $schema,
+                        // Gemini counts its own thinking against this cap, so leave room.
+                        'maxOutputTokens' => max($maxTokens * 2, 8192),
+                    ],
+                ]);
+
+            $usage = [
+                'in' => (int) $response->json('usageMetadata.promptTokenCount', 0),
+                'out' => (int) $response->json('usageMetadata.candidatesTokenCount', 0) + (int) $response->json('usageMetadata.thoughtsTokenCount', 0),
+            ];
+
+            if (! $response->successful()) {
+                Log::warning('Gemini call failed', ['feature' => $feature, 'status' => $response->status(), 'message' => $response->json('error.message')]);
+                $this->log($feature, $context, $usage, $started, 'api_error');
+
+                return null;
+            }
+
+            $finish = (string) $response->json('candidates.0.finishReason', '');
+            if ($finish !== 'STOP') {
+                $this->log($feature, $context, $usage, $started, 'stop_'.strtolower($finish ?: 'blocked'));
+
+                return null;
+            }
+
+            $text = collect($response->json('candidates.0.content.parts', []))
+                ->reject(fn ($part) => ! empty($part['thought']))
+                ->pluck('text')->implode('');
+            $data = json_decode($text, true);
+            if (! is_array($data)) {
+                $this->log($feature, $context, $usage, $started, 'bad_json');
+
+                return null;
+            }
+
+            $this->log($feature, $context, $usage, $started, 'ok');
+
+            return $data;
+        } catch (Throwable $exception) {
+            Log::warning('Gemini call crashed', ['feature' => $feature, 'error' => class_basename($exception), 'message' => $exception->getMessage()]);
+            $this->log($feature, $context, $usage, $started, 'error');
+
+            return null;
+        }
+    }
+
     private function client(): Client
     {
         return $this->client ??= new Client(apiKey: (string) config('services.anthropic.key'));
@@ -144,8 +225,9 @@ class AiClient
     private function log(string $feature, array $context, array $usage, float $started, string $status): void
     {
         try {
-            $cost = ($usage['in'] * (float) config('services.anthropic.price_input', 4.0)
-                + $usage['out'] * (float) config('services.anthropic.price_output', 20.0)) / 1_000_000;
+            $prices = 'services.'.$this->provider();
+            $cost = ($usage['in'] * (float) config($prices.'.price_input', 0)
+                + $usage['out'] * (float) config($prices.'.price_output', 0)) / 1_000_000;
 
             DB::table('ai_usage_logs')->insert([
                 'feature' => $feature,
