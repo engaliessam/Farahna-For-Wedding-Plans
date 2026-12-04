@@ -1,0 +1,310 @@
+name: farahna
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-app-environment: &app-environment
+  APP_NAME: Farahna
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_KEY: ${APP_KEY:-}
+  APP_KEY_FILE: /run/secrets/app_key
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  APP_LOCALE: ${APP_LOCALE:-ar}
+  APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Cairo}
+  APP_FALLBACK_LOCALE: ${APP_FALLBACK_LOCALE:-en}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: 3306
+  DB_DATABASE: ${DB_DATABASE:-farahna}
+  DB_USERNAME: ${DB_USERNAME:-farahna}
+  DB_PASSWORD: ${DB_PASSWORD:-}
+  DB_PASSWORD_FILE: /run/secrets/mysql_password
+
+  CACHE_STORE: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  REDIS_CLIENT: phpredis
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+  REDIS_PASSWORD_FILE: /run/secrets/redis_password
+  REDIS_QUEUE_RETRY_AFTER: ${REDIS_QUEUE_RETRY_AFTER:-120}
+
+  FILESYSTEM_DISK: ${FILESYSTEM_DISK:-local}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+  SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:8080}
+  SESSION_DOMAIN: ${SESSION_DOMAIN:-}
+  SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+  SESSION_SAME_SITE: ${SESSION_SAME_SITE:-lax}
+  TRUSTED_PROXIES: "${TRUSTED_PROXIES:-*}"
+
+  BOOKING_HOLD_MINUTES: ${BOOKING_HOLD_MINUTES:-30}
+  MARKETPLACE_CURRENCY: ${MARKETPLACE_CURRENCY:-EGP}
+  # AI features (AI_FEATURES.md). Empty keys = rule-based fallbacks / try-on hidden.
+  AI_PROVIDER: ${AI_PROVIDER:-anthropic}
+  AI_ENABLED: ${AI_ENABLED:-true}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+  FAL_KEY: ${FAL_KEY:-}
+  TRYON_DAILY_LIMIT: ${TRYON_DAILY_LIMIT:-3}
+  MARKETPLACE_CITY: ${MARKETPLACE_CITY:-mansoura}
+  MARKETPLACE_DEPOSIT_PERCENT: ${MARKETPLACE_DEPOSIT_PERCENT:-20}
+  MARKETPLACE_HOLD_MINUTES: ${MARKETPLACE_HOLD_MINUTES:-20}
+  MARKETPLACE_PROMOTION_DAILY_PRICE: ${MARKETPLACE_PROMOTION_DAILY_PRICE:-150}
+
+  OUTBOX_AUTO_RELAY: ${OUTBOX_AUTO_RELAY:-true}
+  OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-50}
+  OUTBOX_LEASE_SECONDS: ${OUTBOX_LEASE_SECONDS:-120}
+  OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-8}
+
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_SCHEME: ${MAIL_SCHEME:-}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-hello@farahna.eg}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Farahna}
+
+  PAYMOB_API_KEY: ${PAYMOB_API_KEY:-}
+  PAYMOB_INTEGRATION_ID: ${PAYMOB_INTEGRATION_ID:-}
+  PAYMOB_IFRAME_ID: ${PAYMOB_IFRAME_ID:-}
+  PAYMOB_HMAC: ${PAYMOB_HMAC:-}
+  PAYMOB_BASE_URL: ${PAYMOB_BASE_URL:-https://accept.paymob.com}
+  PAYMOB_REFUND_PATH: ${PAYMOB_REFUND_PATH:-/api/acceptance/void_refund/refund}
+  WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+  WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+  WHATSAPP_GRAPH_VERSION: ${WHATSAPP_GRAPH_VERSION:-v23.0}
+  SMS_GATEWAY_KEY: ${SMS_GATEWAY_KEY:-}
+  SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-}
+  GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+
+  WAIT_FOR_DATABASE: "true"
+
+x-app-service: &app-service
+  image: farahna-api:${IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    target: app
+  restart: unless-stopped
+  init: true
+  environment: *app-environment
+  depends_on:
+    secrets-init:
+      condition: service_completed_successfully
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    - app_storage:/var/www/html/storage
+    - runtime_secrets:/run/secrets:ro
+  networks: [farahna]
+  logging: *default-logging
+
+services:
+  secrets-init:
+    image: alpine:3.22
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: |
+      umask 077
+      if [ ! -s /run/secrets/app_key ]; then
+        printf 'base64:' > /run/secrets/app_key
+        head -c 32 /dev/urandom | base64 | tr -d '\n' >> /run/secrets/app_key
+      fi
+      if [ ! -s /run/secrets/mysql_password ]; then
+        head -c 48 /dev/urandom | base64 | tr -d '\n' > /run/secrets/mysql_password
+      fi
+      if [ ! -s /run/secrets/mysql_root_password ]; then
+        head -c 48 /dev/urandom | base64 | tr -d '\n' > /run/secrets/mysql_root_password
+      fi
+      if [ ! -s /run/secrets/redis_password ]; then
+        head -c 48 /dev/urandom | base64 | tr -d '\n' > /run/secrets/redis_password
+      fi
+      mkdir -p \
+        /var/www/storage/app/private \
+        /var/www/storage/app/public \
+        /var/www/storage/framework/cache/data \
+        /var/www/storage/framework/sessions \
+        /var/www/storage/framework/testing \
+        /var/www/storage/framework/views \
+        /var/www/storage/logs
+      chown 82:82 \
+        /var/www/storage \
+        /var/www/storage/app \
+        /var/www/storage/app/private \
+        /var/www/storage/app/public \
+        /var/www/storage/framework \
+        /var/www/storage/framework/cache \
+        /var/www/storage/framework/cache/data \
+        /var/www/storage/framework/sessions \
+        /var/www/storage/framework/testing \
+        /var/www/storage/framework/views \
+        /var/www/storage/logs
+      chmod 0444 /run/secrets/*
+    volumes:
+      - runtime_secrets:/run/secrets
+      - app_storage:/var/www/storage
+    logging: *default-logging
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-farahna}
+      MYSQL_USER: ${DB_USERNAME:-farahna}
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --sql-mode=STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+      - --max-connections=200
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - runtime_secrets:/run/secrets:ro
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/mysql_root_password) mysqladmin ping --host=127.0.0.1 --user=root --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    logging: *default-logging
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    volumes:
+      - redis_data:/data
+      - runtime_secrets:/run/secrets:ro
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$(cat /run/secrets/redis_password)\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    logging: *default-logging
+
+  migrate:
+    <<: *app-service
+    restart: "no"
+    environment:
+      <<: *app-environment
+      OPTIMIZE_LARAVEL: "false"
+    command: ["php", "artisan", "migrate", "--force", "--isolated", "--no-interaction"]
+
+  app:
+    <<: *app-service
+    environment:
+      <<: *app-environment
+      OPTIMIZE_LARAVEL: ${OPTIMIZE_LARAVEL:-true}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "php -r '$$s=@fsockopen(\"127.0.0.1\",9000,$$e,$$m,2); exit($$s?0:1);'"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 45s
+
+  backend:
+    image: farahna-nginx:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+    logging: *default-logging
+
+  queue:
+    <<: *app-service
+    command: ["php", "artisan", "queue:work", "redis", "--sleep=1", "--tries=3", "--backoff=10", "--timeout=90", "--max-jobs=1000", "--max-time=3600", "--memory=192"]
+    stop_grace_period: 100s
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app-service
+    command: ["php", "artisan", "schedule:work"]
+    stop_grace_period: 30s
+    depends_on:
+      app:
+        condition: service_healthy
+
+  frontend:
+    image: farahna-frontend:${IMAGE_TAG:-local}
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [farahna]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 8
+      start_period: 10s
+    logging: *default-logging
+
+  seed:
+    <<: *app-service
+    profiles: [tools]
+    restart: "no"
+    command: ["php", "artisan", "db:seed", "--force"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+networks:
+  farahna:
+    driver: bridge
+
+volumes:
+  app_storage:
+  mysql_data:
+  redis_data:
+  runtime_secrets:
