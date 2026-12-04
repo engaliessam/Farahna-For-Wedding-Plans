@@ -36,6 +36,15 @@ class TryOnService
         return (int) Cache::increment($key) <= (int) config('services.fal.tryon_daily_limit', 3);
     }
 
+    /** Give the try back when it failed on our or the provider's side. */
+    public function refundQuota(int $userId): void
+    {
+        $key = 'tryon-quota:'.now()->toDateString().':u'.$userId;
+        if ((int) Cache::get($key, 0) > 0) {
+            Cache::decrement($key);
+        }
+    }
+
     public function remaining(int $userId): int
     {
         $used = (int) Cache::get('tryon-quota:'.now()->toDateString().':u'.$userId, 0);
@@ -98,7 +107,7 @@ class TryOnService
 
         $image = $response->json('images.0.url');
         if (! $response->successful() || ! is_string($image) || $image === '') {
-            Log::warning('Try-on provider error', ['status' => $response->status()]);
+            Log::warning('Try-on provider error', ['status' => $response->status(), 'detail' => mb_substr((string) ($response->json('detail') ?? ''), 0, 200)]);
             $this->log($userId, $garment, $started, 'error');
 
             return ['error' => 'provider_unavailable', 'status' => 502];

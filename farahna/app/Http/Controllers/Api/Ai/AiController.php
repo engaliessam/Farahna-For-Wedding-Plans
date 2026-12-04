@@ -46,7 +46,8 @@ class AiController extends Controller
 
         $result = $tryOn->run($request->file('person_image'), $garment, $userId);
         if (isset($result['error'])) {
-            return response()->json(['message' => 'Try-on failed, please try another photo.', 'code' => $result['error']], $result['status']);
+            $tryOn->refundQuota($userId);
+            return response()->json(['message' => $result['status'] === 502 ? 'Try-on is not available right now. Please try again later.' : 'This dress photo is not available.', 'code' => $result['error']], $result['status']);
         }
 
         return response()->json(['data' => ['image' => $result['image'], 'remaining' => $tryOn->remaining($userId)]]);

@@ -26,6 +26,8 @@ x-app-environment: &app-environment
   SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
   BOOKING_HOLD_MINUTES: ${BOOKING_HOLD_MINUTES:-30}
   MARKETPLACE_CURRENCY: EGP
+  # Only the frontend proxy can reach the API on the Compose network.
+  TRUSTED_PROXIES: "${TRUSTED_PROXIES:-*}"
   # AI features (AI_FEATURES.md). Empty keys = rule-based fallbacks / try-on hidden.
   AI_PROVIDER: ${AI_PROVIDER:-anthropic}
   AI_ENABLED: ${AI_ENABLED:-true}

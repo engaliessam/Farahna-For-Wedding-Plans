@@ -39,6 +39,8 @@ const messages = {
   daily_limit: ['You have used all your try-ons for today. Come back tomorrow.', 'خلّصتي محاولات النهارده. ارجعي بكرة.'],
   not_configured: ['Virtual try-on is not available yet.', 'التجربة الافتراضية مش متاحة لسه.'],
   not_a_dress: ['Pick one of this shop\'s dress photos.', 'اختاري صورة فستان من صور المحل.'],
+  provider_unavailable: ['Try-on is not available right now. Please try again later.', 'التجربة مش متاحة دلوقتي. جرّبي تاني بعدين.'],
+  dress_photo_unavailable: ['This dress photo is not available. Pick another one.', 'صورة الفستان دي مش متاحة. اختاري واحدة تانية.'],
 }
 
 async function submit() {

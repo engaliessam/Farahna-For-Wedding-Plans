@@ -115,13 +115,16 @@ class AiTryOnTest extends TestCase
     public function test_daily_cap_and_provider_failure(): void
     {
         Http::fake(['fal.run/*' => Http::sequence()
+            ->push(['detail' => 'Exhausted balance'], 403)
             ->push(['images' => [['url' => 'data:image/jpeg;base64,AAAA']]])
-            ->push(['detail' => 'boom'], 500)]);
+            ->push(['images' => [['url' => 'data:image/jpeg;base64,AAAA']]])]);
         $headers = ['Accept' => 'application/json'];
 
-        $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), $headers)->assertOk();
+        // A provider failure does not use up one of the day's tries.
         $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), $headers)
             ->assertStatus(502)->assertJsonPath('code', 'provider_unavailable');
+        $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), $headers)->assertOk()->assertJsonPath('data.remaining', 1);
+        $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), $headers)->assertOk()->assertJsonPath('data.remaining', 0);
         $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), $headers)
             ->assertStatus(429)->assertJsonPath('code', 'daily_limit');
     }
