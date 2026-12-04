@@ -15,6 +15,7 @@ class CommissionRecord extends Model
     {
         return [
             'is_billable' => 'boolean',
+            'roi_applied' => 'boolean',
             'commission_amount' => 'decimal:2',
         ];
     }

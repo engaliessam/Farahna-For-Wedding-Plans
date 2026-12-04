@@ -9,7 +9,7 @@ class Booking extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['reference', 'inquiry_id', 'quote_version_id', 'availability_hold_id', 'user_id', 'vendor_id', 'package_id', 'event_type', 'event_date', 'time_slot', 'guest_count', 'total_amount', 'deposit_amount', 'amount_paid', 'amount_refunded', 'currency', 'status', 'payment_status', 'commission_rate', 'commission_amount', 'platform_fee_amount', 'vendor_payout_amount', 'protection_status', 'payout_available_at', 'payout_released_at', 'terms_snapshot', 'cancellation_policy_snapshot', 'snapshot_hash', 'vendor_agreed_at', 'customer_agreed_at', 'confirmed_at', 'cancelled_at', 'cancellation_reason'];
+    protected $fillable = ['reference', 'inquiry_id', 'quote_version_id', 'availability_hold_id', 'user_id', 'vendor_id', 'package_id', 'event_type', 'event_date', 'time_slot', 'starts_at', 'ends_at', 'guest_count', 'total_amount', 'deposit_amount', 'amount_paid', 'amount_refunded', 'currency', 'status', 'payment_status', 'commission_rate', 'commission_amount', 'platform_fee_amount', 'vendor_payout_amount', 'protection_status', 'payout_available_at', 'payout_released_at', 'terms_snapshot', 'cancellation_policy_snapshot', 'snapshot_hash', 'vendor_agreed_at', 'customer_agreed_at', 'confirmed_at', 'cancelled_at', 'cancellation_reason'];
 
     protected function casts(): array
     {
@@ -71,6 +71,11 @@ class Booking extends Model
     public function disputes()
     {
         return $this->hasMany(BookingDispute::class);
+    }
+
+    public function conversation()
+    {
+        return $this->hasOne(Conversation::class);
     }
 
     public function quoteVersion()

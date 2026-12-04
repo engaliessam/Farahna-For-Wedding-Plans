@@ -17,5 +17,7 @@ return [
             ['minimum_days_before_event' => 0, 'refund_percent' => 0],
         ],
         'dispute_window_days_after_event' => 3,
+        // Funds cannot leave protection before this same post-event window closes.
+        'payout_delay_days_after_event' => 3,
     ],
 ];

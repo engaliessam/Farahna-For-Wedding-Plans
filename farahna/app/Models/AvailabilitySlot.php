@@ -9,7 +9,7 @@ class AvailabilitySlot extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['vendor_id', 'date', 'time_slot', 'status', 'price_override', 'note'];
+    protected $fillable = ['vendor_id', 'date', 'time_slot', 'starts_at', 'ends_at', 'status', 'price_override', 'note'];
 
     protected function casts(): array
     {

@@ -5,12 +5,16 @@ const routes = [
   { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
   { path: '/:category(halls|makeup|photographers|dress-stores)', name: 'category', component: () => import('@/views/DiscoveryView.vue') },
   { path: '/vendor/:slug', name: 'vendor', component: () => import('@/views/VendorProfileView.vue') },
+  { path: '/planner', name: 'planner', component: () => import('@/views/PlannerView.vue') },
   { path: '/compare', name: 'compare', component: () => import('@/views/CompareView.vue') },
-  { path: '/claim', name: 'claim', component: () => import('@/views/ClaimView.vue'), meta: { auth: 'vendor' } },
-  { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue'), meta: { bare: true } },
-  { path: '/account', name: 'account', component: () => import('@/views/CustomerDashboard.vue'), meta: { bare: true, auth: 'customer' } },
-  { path: '/dashboard', name: 'vendor-dashboard', component: () => import('@/views/VendorDashboard.vue'), meta: { bare: true, auth: 'vendor' } },
-  { path: '/admin', name: 'admin', component: () => import('@/views/AdminDashboard.vue'), meta: { bare: true, auth: 'admin' } },
+  { path: '/claim', name: 'claim', component: () => import('@/views/ClaimView.vue'), meta: { requiresAuth: true, roles: ['vendor'] } },
+  { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue'), meta: { bare: true, guestOnly: true } },
+  { path: '/account', name: 'account', component: () => import('@/views/CustomerDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['customer'] } },
+  { path: '/dashboard', name: 'vendor-dashboard', component: () => import('@/views/VendorDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['vendor'] } },
+  { path: '/admin', name: 'admin', component: () => import('@/views/AdminDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['admin', 'pr_agent'] } },
+  { path: '/:page(about|for-vendors|help|contact)', name: 'info', component: () => import('@/views/InfoView.vue') },
+  { path: '/favorites', redirect: { path: '/account', query: { section: 'favourites' } } },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') },
 ]
 
 const router = createRouter({
@@ -19,15 +23,26 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-// Auth guard: protect dashboards; send unauthenticated users to login, and
-// already-authenticated users away from the login page to their own home.
-router.beforeEach((to) => {
+// Hydrate the persisted bearer session from Laravel before trusting cached
+// role/capability data. Client guards improve UX; backend authorization remains
+// the security boundary.
+router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (to.meta.auth && !auth.isAuthenticated) {
+
+  await auth.hydrate()
+
+  if (to.meta.guestOnly && auth.isAuthenticated) return auth.homeRoute
+
+  if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
-  if (to.name === 'login' && auth.isAuthenticated) {
-    return auth.homeRoute
+
+  if (to.meta.roles && !auth.hasAnyRole(to.meta.roles)) {
+    return to.path === auth.homeRoute ? { name: 'home' } : auth.homeRoute
+  }
+
+  if (to.meta.capabilities && !auth.hasCapabilities(to.meta.capabilities)) {
+    return to.path === auth.homeRoute ? { name: 'home' } : auth.homeRoute
   }
 })
 

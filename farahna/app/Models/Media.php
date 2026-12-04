@@ -23,4 +23,9 @@ class Media extends Model
     {
         return $this->morphTo();
     }
+
+    public function moderationActions()
+    {
+        return $this->morphMany(ModerationAction::class, 'subject');
+    }
 }

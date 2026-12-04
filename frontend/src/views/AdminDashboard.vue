@@ -8,25 +8,43 @@ import ModerationPanel from '@/components/dashboard/ModerationPanel.vue'
 import SupportPanel from '@/components/dashboard/SupportPanel.vue'
 import DisputesPanel from '@/components/dashboard/DisputesPanel.vue'
 import ReviewsCenter from '@/components/dashboard/ReviewsCenter.vue'
-import { admin as mockAdmin, statusColor } from '@/data/dashboard'
-import { demoDataEnabled, getAdminDashboard, getFunnel, adminApprove, adminReject } from '@/services/data'
+import { statusColor } from '@/data/dashboard'
+import { getAdminDashboard, getFunnel } from '@/services/data'
+import { approveVendor, fetchAdminVendors, rejectVendor } from '@/services/trust'
 import { toast } from '@/lib/toast'
+import { useAuthStore } from '@/stores/auth'
 
-const nav = [
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.role === 'admin')
+const fullNav = [
   { label: 'Dashboard', active: true }, { label: 'Vendor onboarding' }, { label: 'Vendors' },
   { label: 'Moderation' }, { label: 'Reviews', key: 'reviews' }, { label: 'Disputes', key: 'disputes' }, { label: 'Support', key: 'support' }, { label: 'Commission & ROI' }, { label: 'Campaigns' }, { label: 'Reports' },
 ]
+const nav = computed(() => isAdmin.value ? fullNav : [
+  { label: 'Vendor onboarding', active: true },
+  { label: 'Vendors' },
+  { label: 'Support', key: 'support' },
+])
 const emptyAdmin = { kpis: [], byCategory: [], onboarding: [], commission: [] }
-const admin = ref(demoDataEnabled ? mockAdmin : emptyAdmin)
-const live = ref(false)
+const admin = ref(emptyAdmin)
 const funnel = ref(null)
 const loadError = ref('')
 onMounted(async () => {
   try {
+    if (!isAdmin.value) {
+      const response = await fetchAdminVendors({ status: 'pending', per_page: 30 })
+      admin.value = {
+        ...emptyAdmin,
+        onboarding: (response.data || []).map((vendor) => ({
+          ...vendor,
+          submitted: '—',
+        })),
+      }
+      return
+    }
     const [dashboardResponse, funnelResponse] = await Promise.all([getAdminDashboard(), getFunnel()])
-    admin.value = dashboardResponse.data
-    live.value = dashboardResponse.live
-    funnel.value = funnelResponse.data
+    admin.value = dashboardResponse
+    funnel.value = funnelResponse
   } catch (error) {
     loadError.value = error.response?.data?.message || 'Admin dashboard data is temporarily unavailable.'
   }
@@ -34,11 +52,25 @@ onMounted(async () => {
 
 const maxCat = computed(() => Math.max(1, ...admin.value.byCategory.map((c) => c.count)))
 const fmt = (n) => Number(n).toLocaleString()
-const chip = (s) => ({ color: statusColor[s].fg, background: statusColor[s].bg })
+const chip = (s) => {
+  const colors = statusColor[s] || { fg: 'var(--color-ink-500)', bg: 'var(--color-line-200)' }
+  return { color: colors.fg, background: colors.bg }
+}
+const vendorRowKey = (vendor, scope) => vendor.id ?? vendor.vendor_id
+  ?? [scope, vendor.slug, vendor.reference, vendor.vendor, vendor.name, vendor.category, vendor.area].filter(Boolean).join(':')
 async function resolveOnboarding(o, action) {
   try {
-    if (o.id && action === 'Approved') await adminApprove(o.id)
-    else if (o.id && action === 'Rejected') await adminReject(o.id)
+    if (o.id && action === 'Approved') {
+      const rawThreshold = window.prompt('ROI threshold in EGP (0 starts commission immediately):', '0')
+      if (rawThreshold === null || Number.isNaN(Number(rawThreshold)) || Number(rawThreshold) < 0) return
+      const reason = window.prompt('Record the approval reason:', 'Identity and listing details verified')?.trim()
+      if (!reason || reason.length < 5) return
+      await approveVendor(o.id, { commission_rate: 10, roi_threshold: Number(rawThreshold), verification_status: 'verified', reason })
+    } else if (o.id && action === 'Rejected') {
+      const reason = window.prompt('Record the rejection reason:', '')?.trim()
+      if (!reason || reason.length < 10) return
+      await rejectVendor(o.id, reason)
+    }
     admin.value.onboarding = admin.value.onboarding.filter((x) => x !== o)
     toast(`${action} · ${o.name}`)
   } catch (error) {
@@ -48,12 +80,11 @@ async function resolveOnboarding(o, action) {
 </script>
 
 <template>
-  <DashboardShell role="Admin / PR" :nav="nav">
+  <DashboardShell :role="isAdmin ? 'Administrator' : 'PR onboarding'" :nav="nav">
     <template #default="{ active }">
 
       <!-- DASHBOARD -->
       <template v-if="active === 'Dashboard'">
-        <p v-if="demoDataEnabled && !live" class="mb-4 text-[13px] text-ink-500">Demo data (API offline)</p>
         <p v-if="loadError" class="mb-4 rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-[14px] text-danger" role="alert">{{ loadError }}</p>
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
           <StatTile v-for="k in admin.kpis" :key="k.label" v-bind="k" />
@@ -74,7 +105,7 @@ async function resolveOnboarding(o, action) {
             <div class="border-b border-line-200 px-5 py-3"><h3 class="text-h4 font-semibold text-ink-900">Onboarding queue</h3></div>
             <table class="w-full text-[14px]">
               <tbody>
-                <tr v-for="o in admin.onboarding" :key="o.name" class="border-b border-line-200 last:border-0">
+                <tr v-for="o in admin.onboarding" :key="vendorRowKey(o, 'dashboard-onboarding')" class="border-b border-line-200 last:border-0">
                   <td class="px-5 py-3 font-medium text-ink-900">{{ o.name }}</td>
                   <td class="px-5 py-3 text-ink-500">{{ o.category }} · {{ o.area }}</td>
                   <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(o.status)">{{ o.status }}</span></td>
@@ -96,7 +127,7 @@ async function resolveOnboarding(o, action) {
           <div v-if="funnel.top_vendors?.length" class="mt-4">
             <p class="text-[12px] font-semibold uppercase tracking-wide text-ink-300">Most viewed</p>
             <div class="mt-2 flex flex-wrap gap-2">
-              <span v-for="t in funnel.top_vendors" :key="t.vendor" class="rounded-pill bg-primary-50 px-3 py-1 text-[13px] text-primary-700">{{ t.vendor }} · {{ fmt(t.views) }}</span>
+              <span v-for="t in funnel.top_vendors" :key="vendorRowKey(t, 'funnel')" class="rounded-pill bg-primary-50 px-3 py-1 text-[13px] text-primary-700">{{ t.vendor }} · {{ fmt(t.views) }}</span>
             </div>
           </div>
         </div>
@@ -117,14 +148,14 @@ async function resolveOnboarding(o, action) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="o in admin.onboarding" :key="o.name" class="border-b border-line-200 last:border-0">
+            <tr v-for="o in admin.onboarding" :key="vendorRowKey(o, 'onboarding')" class="border-b border-line-200 last:border-0">
               <td class="px-5 py-3 font-medium text-ink-900">{{ o.name }}</td>
               <td class="px-5 py-3 text-ink-500">{{ o.category }}</td>
               <td class="px-5 py-3 text-ink-500">{{ o.area }}</td>
               <td class="px-5 py-3 text-ink-500">{{ o.submitted }}</td>
               <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(o.status)">{{ o.status }}</span></td>
               <td class="px-5 py-3 text-end">
-                <button class="text-[13px] font-semibold text-success" @click="resolveOnboarding(o, 'Approved')">Approve</button>
+                <button v-if="isAdmin" class="text-[13px] font-semibold text-success" @click="resolveOnboarding(o, 'Approved')">Approve</button>
                 <button class="ms-3 text-[13px] font-semibold text-danger" @click="resolveOnboarding(o, 'Rejected')">Reject</button>
               </td>
             </tr>
@@ -141,7 +172,7 @@ async function resolveOnboarding(o, action) {
 
       <!-- COMMISSION & ROI -->
       <div v-else-if="active === 'Commission & ROI'" class="rounded-md border border-line-200 bg-surface-100">
-        <div class="border-b border-line-200 px-5 py-3"><h3 class="text-h4 font-semibold text-ink-900">Commission &amp; ROI (3% after threshold)</h3></div>
+        <div class="border-b border-line-200 px-5 py-3"><h3 class="text-h4 font-semibold text-ink-900">Commission after the ROI threshold</h3></div>
         <table class="w-full text-[14px]">
           <thead class="text-[12px] uppercase tracking-wide text-ink-500">
             <tr class="border-b border-line-200">
@@ -152,7 +183,7 @@ async function resolveOnboarding(o, action) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="c in admin.commission" :key="c.vendor" class="border-b border-line-200 last:border-0">
+            <tr v-for="c in admin.commission" :key="vendorRowKey(c, 'commission')" class="border-b border-line-200 last:border-0">
               <td class="px-5 py-3 font-medium text-ink-900">{{ c.vendor }}</td>
               <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold" :style="c.roi ? { color: 'var(--avail-available-fg)', background: 'var(--avail-available-bg)' } : { color: 'var(--avail-limited-fg)', background: 'var(--avail-limited-bg)' }">{{ c.roi ? 'Yes' : 'Not yet' }}</span></td>
               <td class="px-5 py-3 text-ink-500">EGP {{ fmt(c.cumulative) }} / {{ fmt(c.threshold) }}</td>

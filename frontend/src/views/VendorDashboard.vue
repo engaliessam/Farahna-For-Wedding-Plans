@@ -13,28 +13,23 @@ import MessagesPanel from '@/components/dashboard/MessagesPanel.vue'
 import SupportPanel from '@/components/dashboard/SupportPanel.vue'
 import DisputesPanel from '@/components/dashboard/DisputesPanel.vue'
 import ReviewsCenter from '@/components/dashboard/ReviewsCenter.vue'
-import { vendor as mockVendor, statusColor } from '@/data/dashboard'
-import { demoDataEnabled, getVendorDashboard } from '@/services/data'
-import { toast } from '@/lib/toast'
-import { useMarketplaceStore } from '@/stores/marketplace'
+import InsightsPanel from '@/components/dashboard/InsightsPanel.vue'
+import { getVendorDashboard } from '@/services/data'
+import { useRouter } from 'vue-router'
 
-const market = useMarketplaceStore()
+const router = useRouter()
 
 const nav = [
-  { label: 'Overview', active: true }, { label: 'Profile' }, { label: 'Media' },
-  { label: 'Packages & services' }, { label: 'Availability' }, { label: 'Inquiries' },
+  { label: 'Overview', active: true }, { label: 'Insights', key: 'insights' }, { label: 'Profile' }, { label: 'Media' },
+  { label: 'Packages & services' }, { label: 'CRM calendar' }, { label: 'Inquiries' },
   { label: 'Bookings', key: 'bookings' }, { label: 'Messages', key: 'messages' }, { label: 'Disputes', key: 'disputes' }, { label: 'Reviews' }, { label: 'Billing & commission', key: 'billing' }, { label: 'Support', key: 'support' },
 ]
-// Mock for instant paint, then hydrate from `GET /vendor/overview`.
-const emptyVendor = { name: '', kpis: [], roi: { active: false }, subscription: null, protected_finance: null }
-const vendor = ref(demoDataEnabled ? mockVendor : emptyVendor)
-const live = ref(false)
+const emptyVendor = { name: '', slug: '', profile: null, kpis: [], inquiries: [], roi: { active: false }, subscription: null, protected_finance: null, commission: [] }
+const vendor = ref(emptyVendor)
 const loadError = ref('')
 onMounted(async () => {
   try {
-    const response = await getVendorDashboard()
-    vendor.value = response.data
-    live.value = response.live
+    vendor.value = await getVendorDashboard()
   } catch (error) {
     loadError.value = error.response?.data?.message || 'Vendor dashboard data is temporarily unavailable.'
   }
@@ -42,8 +37,17 @@ onMounted(async () => {
 
 const commissionRate = computed(() => vendor.value.subscription?.commission_rate ?? 10)
 const fmt = (n) => Number(n).toLocaleString()
-const reply = (i) => toast(`Reply drafted · ${i.customer}`)
-const viewAll = () => toast('Open the Inquiries tab for the full pipeline')
+const chip = (status) => ['accepted', 'converted'].includes(status)
+  ? { color: 'var(--avail-available-fg)', background: 'var(--avail-available-bg)' }
+  : ['declined', 'closed'].includes(status)
+    ? { color: 'var(--color-danger)', background: 'rgb(254 226 226)' }
+    : { color: 'var(--avail-limited-fg)', background: 'var(--avail-limited-bg)' }
+const viewAll = () => router.replace({ query: { section: 'inquiries' } })
+const profileUpdated = (profile) => {
+  vendor.value.profile = profile
+  vendor.value.name = profile.business_name
+  vendor.value.slug = profile.slug
+}
 </script>
 
 <template>
@@ -52,7 +56,7 @@ const viewAll = () => toast('Open the Inquiries tab for the full pipeline')
 
       <!-- OVERVIEW -->
       <template v-if="active === 'Overview'">
-        <p class="mb-5 text-[14px] text-ink-500">{{ vendor.name }}<span v-if="demoDataEnabled && !live"> · demo data (API offline)</span></p>
+        <p class="mb-5 text-[14px] text-ink-500">{{ vendor.name }}</p>
         <p v-if="loadError" class="mb-5 rounded-md border border-danger/30 bg-danger/5 px-4 py-3 text-[14px] text-danger" role="alert">{{ loadError }}</p>
 
         <RouterLink to="/claim"
@@ -96,13 +100,13 @@ const viewAll = () => toast('Open the Inquiries tab for the full pipeline')
               </tr>
             </thead>
             <tbody>
-              <tr v-for="i in market.inquiries.slice(0, 6)" :key="i.ref" class="border-b border-line-200 last:border-0">
+              <tr v-for="i in vendor.inquiries || []" :key="i.ref" class="border-b border-line-200 last:border-0">
                 <td class="px-5 py-3 font-medium text-ink-700">{{ i.ref }}</td>
                 <td class="px-5 py-3 text-ink-900">{{ i.customer }}</td>
                 <td class="px-5 py-3 text-ink-500">{{ i.date }} · {{ i.type }}</td>
                 <td class="px-5 py-3 text-ink-500">{{ i.guests }}</td>
-                <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="{ color: statusColor[i.status].fg, background: statusColor[i.status].bg }">{{ i.status }}</span></td>
-                <td class="px-5 py-3"><button class="text-[13px] font-semibold text-primary-700" @click="reply(i)">Reply</button></td>
+                <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(i.status)">{{ i.status }}</span></td>
+                <td class="px-5 py-3"><button class="text-[13px] font-semibold text-primary-700" @click="viewAll">Open</button></td>
               </tr>
             </tbody>
           </table>
@@ -110,10 +114,11 @@ const viewAll = () => toast('Open the Inquiries tab for the full pipeline')
       </template>
 
       <!-- SUB-PAGES -->
-      <ProfileEditor v-else-if="active === 'Profile'" :vendor="vendor" />
-      <MediaManager v-else-if="active === 'Media'" />
+      <InsightsPanel v-else-if="active === 'Insights'" />
+      <ProfileEditor v-else-if="active === 'Profile'" :vendor="vendor" @updated="profileUpdated" />
+      <MediaManager v-else-if="active === 'Media'" :vendor="vendor.profile" />
       <PackagesEditor v-else-if="active === 'Packages & services'" />
-      <AvailabilityCalendar v-else-if="active === 'Availability'" />
+      <AvailabilityCalendar v-else-if="active === 'CRM calendar'" />
       <InquiriesPanel v-else-if="active === 'Inquiries'" :vendor="vendor" />
       <BookingsPanel v-else-if="active === 'Bookings'" :vendor="vendor" />
       <MessagesPanel v-else-if="active === 'Messages'" />

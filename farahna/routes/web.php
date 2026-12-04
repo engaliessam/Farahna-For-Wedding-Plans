@@ -2,6 +2,5 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+// Controller-backed internally by Laravel and safe to include in route caches.
+Route::view('/', 'welcome');

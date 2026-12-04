@@ -4,24 +4,45 @@ import { useI18n } from 'vue-i18n'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { setLocale } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
+import { updateAccountProfile } from '@/services/data'
 
 const auth = useAuthStore()
 const { locale } = useI18n()
 const form = reactive({
   name: auth.user?.name || '',
   email: auth.user?.email || '',
-  phone: '+20 100 123 4567',
+  phone: auth.user?.phone || '',
   locale: locale.value,
-  notif_email: true,
-  notif_whatsapp: true,
-  notif_sms: false,
+  notif_email: auth.user?.notification_preferences?.email ?? true,
+  notif_whatsapp: auth.user?.notification_preferences?.whatsapp ?? true,
+  notif_sms: auth.user?.notification_preferences?.sms ?? false,
 })
 const saved = ref(false)
-function save() {
-  setLocale(form.locale)
-  if (form.name) auth.setAuth({ ...auth.user, name: form.name, email: form.email }, auth.token)
-  saved.value = true
-  setTimeout(() => (saved.value = false), 2500)
+const saving = ref(false)
+const error = ref('')
+async function save() {
+  saving.value = true
+  saved.value = false
+  error.value = ''
+  try {
+    const user = await updateAccountProfile({
+      name: form.name,
+      locale: form.locale,
+      notification_preferences: {
+        email: form.notif_email,
+        whatsapp: form.notif_whatsapp,
+        sms: form.notif_sms,
+      },
+    })
+    setLocale(user.locale)
+    auth.setAuth(user, auth.token, auth.tokenExpiresAt)
+    saved.value = true
+    setTimeout(() => (saved.value = false), 2500)
+  } catch (exception) {
+    error.value = Object.values(exception.response?.data?.errors || {})[0]?.[0] || exception.response?.data?.message || 'Profile settings could not be saved.'
+  } finally {
+    saving.value = false
+  }
 }
 const notifs = [['notif_email', 'Email'], ['notif_whatsapp', 'WhatsApp'], ['notif_sms', 'SMS']]
 </script>
@@ -37,9 +58,9 @@ const notifs = [['notif_email', 'Email'], ['notif_whatsapp', 'WhatsApp'], ['noti
         <label class="block"><span class="mb-1 block text-[12px] font-semibold text-ink-500">Full name</span>
           <input v-model="form.name" class="w-full rounded-sm border border-line-200 px-3 py-2.5" /></label>
         <label class="block"><span class="mb-1 block text-[12px] font-semibold text-ink-500">Email</span>
-          <input v-model="form.email" type="email" class="w-full rounded-sm border border-line-200 px-3 py-2.5" /></label>
+          <input v-model="form.email" disabled type="email" class="w-full rounded-sm border border-line-200 bg-surface-50 px-3 py-2.5 text-ink-500" /></label>
         <label class="block"><span class="mb-1 block text-[12px] font-semibold text-ink-500">Phone</span>
-          <input v-model="form.phone" class="w-full rounded-sm border border-line-200 px-3 py-2.5" /></label>
+          <input v-model="form.phone" disabled class="w-full rounded-sm border border-line-200 bg-surface-50 px-3 py-2.5 text-ink-500" /></label>
         <label class="block"><span class="mb-1 block text-[12px] font-semibold text-ink-500">Language</span>
           <select v-model="form.locale" class="w-full rounded-sm border border-line-200 px-3 py-2.5">
             <option value="ar">العربية (RTL)</option>
@@ -58,6 +79,7 @@ const notifs = [['notif_email', 'Email'], ['notif_whatsapp', 'WhatsApp'], ['noti
       </div>
     </div>
 
-    <BaseButton @click="save">Save changes</BaseButton>
+    <p v-if="error" class="rounded-sm bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ error }}</p>
+    <BaseButton :disabled="saving" @click="save">{{ saving ? 'Saving…' : 'Save changes' }}</BaseButton>
   </div>
 </template>

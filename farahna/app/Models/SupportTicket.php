@@ -37,4 +37,9 @@ class SupportTicket extends Model
     {
         return $this->hasOne(SupportComment::class)->latestOfMany();
     }
+
+    public function latestPublicComment()
+    {
+        return $this->hasOne(SupportComment::class)->where('internal', false)->latestOfMany();
+    }
 }

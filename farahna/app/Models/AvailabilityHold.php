@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AvailabilityHold extends Model
 {
-    protected $fillable = ['public_id', 'vendor_id', 'quote_version_id', 'customer_id', 'event_date', 'time_slot', 'status', 'expires_at', 'converted_at'];
+    protected $fillable = ['public_id', 'vendor_id', 'quote_version_id', 'customer_id', 'event_date', 'time_slot', 'starts_at', 'ends_at', 'status', 'expires_at', 'converted_at'];
 
     protected function casts(): array
     {

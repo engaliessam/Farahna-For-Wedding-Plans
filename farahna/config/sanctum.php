@@ -50,7 +50,14 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => (int) env('SANCTUM_EXPIRATION_MINUTES', 10080),
+
+    /*
+    | Limit concurrently valid bearer tokens per account. Older tokens are
+    | pruned when a new login succeeds, reducing the impact of forgotten
+    | devices without affecting first-party cookie sessions.
+    */
+    'max_tokens_per_user' => (int) env('SANCTUM_MAX_TOKENS_PER_USER', 5),
 
     /*
     |--------------------------------------------------------------------------

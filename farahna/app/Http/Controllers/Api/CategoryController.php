@@ -4,18 +4,20 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\VendorCategory;
+use Illuminate\Http\Request;
 
 class CategoryController extends Controller
 {
     /** GET /categories — the four categories with active-vendor counts. */
-    public function index()
+    public function index(Request $request)
     {
-        $categories = VendorCategory::withCount(['vendors' => fn ($q) => $q->where('status', 'active')])
+        $language = str_starts_with(mb_strtolower((string) $request->header('Accept-Language')), 'ar') ? 'ar' : 'en';
+        $categories = VendorCategory::withCount(['vendors' => fn ($query) => $query->publiclyVisible()])
             ->orderBy('sort_order')
             ->get()
             ->map(fn ($c) => [
                 'slug' => $c->slug,
-                'label' => $c->name_en,
+                'label' => $language === 'ar' ? $c->name_ar : $c->name_en,
                 'name' => $c->name_en,
                 'name_ar' => $c->name_ar,
                 'count' => $c->vendors_count, // the home card reads `count`

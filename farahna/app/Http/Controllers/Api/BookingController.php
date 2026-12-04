@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\BookingDetailResource;
+use App\Http\Resources\BookingResource;
 use App\Models\Booking;
+use App\Services\BookingWorkflow;
 use Illuminate\Http\Request;
 
 /** Confirmed reservations (Deliverable 3 §7). Commission is computed by BookingObserver. */
@@ -11,55 +14,69 @@ class BookingController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Booking::query()->with('vendor:id,business_name,slug')->latest();
+        $filters = $request->validate([
+            'status' => ['sometimes', 'in:upcoming,pending,confirmed,deposit_paid,completed,cancelled,refunded'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+        ]);
+        $query = Booking::query()->with([
+            'vendor:id,business_name,slug,user_id',
+            'user:id,name',
+            'package:id,name',
+        ])->latest();
 
         if ($request->user()->role === 'vendor') {
             $query->whereHas('vendor', fn ($v) => $v->where('user_id', $request->user()->id));
         } else {
             $query->where('user_id', $request->user()->id);
         }
-        $query->when($request->query('status'), fn ($q, $s) => $s === 'upcoming'
-            ? $q->where('event_date', '>=', now())
-            : $q->where('status', $s));
+        $query->when($filters['status'] ?? null, fn ($q, $status) => $status === 'upcoming'
+            ? $q->whereDate('event_date', '>=', today())->whereIn('status', ['pending', 'confirmed', 'deposit_paid'])
+            : $q->where('status', $status));
 
-        return $query->paginate(20);
+        return BookingResource::collection($query->paginate($filters['per_page'] ?? 20));
     }
 
     public function show(Request $request, Booking $booking)
     {
         $this->authorizeOwner($request, $booking);
 
-        return response()->json(['data' => $booking->load('vendor:id,business_name', 'package:id,name')]);
+        return new BookingDetailResource($booking->load('vendor:id,business_name,slug,user_id', 'user:id,name', 'package:id,name'));
     }
 
     /** Mark the event done — fires the commission/ROI engine (BookingObserver). */
-    public function complete(Request $request, Booking $booking)
+    public function complete(Request $request, Booking $booking, BookingWorkflow $workflow)
     {
-        abort_unless($request->user()->role === 'admin' || $booking->vendor->user_id === $request->user()->id, 404);
-        abort_unless(in_array($booking->status, ['confirmed', 'deposit_paid']), 409, 'Only a confirmed booking can be completed.');
-        $booking->update(['status' => 'completed']);
+        $this->authorizeCompletion($request, $booking);
 
-        return response()->json(['data' => $booking->fresh()]);
+        return new BookingResource($workflow->complete($booking, $request->user())
+            ->load('vendor:id,business_name,slug,user_id', 'user:id,name', 'package:id,name'));
     }
 
-    public function cancel(Request $request, Booking $booking)
+    public function cancel(Request $request, Booking $booking, BookingWorkflow $workflow)
     {
         $this->authorizeOwner($request, $booking);
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
-        abort_if(in_array($booking->status, ['completed', 'cancelled']), 409, 'This booking can no longer be cancelled.');
 
-        $booking->update(['status' => 'cancelled', 'cancelled_at' => now(), 'cancellation_reason' => $data['reason'] ?? null]);
-        if ($booking->payment_status !== 'unpaid') {
-            $booking->update(['protection_status' => 'disputed']);
-        }
-
-        return response()->json(['data' => $booking]);
+        return new BookingResource($workflow->cancel($booking, $request->user(), $data['reason'] ?? null)
+            ->load('vendor:id,business_name,slug,user_id', 'user:id,name', 'package:id,name'));
     }
 
     private function authorizeOwner(Request $request, Booking $booking): void
     {
+        $booking->loadMissing('vendor:id,user_id');
         abort_unless(
-            $booking->user_id === $request->user()->id || $booking->vendor->user_id === $request->user()->id,
+            $request->user()->role === 'admin'
+                || $booking->user_id === $request->user()->id
+                || $booking->vendor->user_id === $request->user()->id,
+            404
+        );
+    }
+
+    private function authorizeCompletion(Request $request, Booking $booking): void
+    {
+        $booking->loadMissing('vendor:id,user_id');
+        abort_unless(
+            $request->user()->role === 'admin' || $booking->vendor->user_id === $request->user()->id,
             404
         );
     }

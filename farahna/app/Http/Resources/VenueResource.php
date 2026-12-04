@@ -24,8 +24,9 @@ class VenueResource extends JsonResource
             'chairs_count' => $this->chairs_count,
             'tables_count' => $this->tables_count,
             'furniture_style' => $this->furniture_style,
-            'lighting_options' => $this->lighting_options
-                                        ? explode(',', $this->lighting_options) : [],
+            'lighting_options' => is_array($this->lighting_options)
+                ? $this->lighting_options
+                : ($this->lighting_options ? explode(',', $this->lighting_options) : []),
             'has_stage' => (bool) $this->has_stage,
             'has_sound_system' => (bool) $this->has_sound_system,
             'has_bridal_suite' => (bool) $this->has_bridal_suite,
@@ -35,7 +36,14 @@ class VenueResource extends JsonResource
             'valet_parking' => (bool) $this->valet_parking,
             'catering_type' => $this->catering_type,
             'serves_alcohol' => (bool) $this->serves_alcohol,
-            'amenities' => $this->whenLoaded('amenities'),
+            'amenities' => $this->whenLoaded('amenities', fn () => $this->amenities->map(fn ($amenity) => [
+                'id' => $amenity->id,
+                'name_en' => $amenity->name_en,
+                'name_ar' => $amenity->name_ar,
+                'group' => $amenity->group,
+                'icon' => $amenity->icon,
+                'value' => $amenity->pivot?->value,
+            ])),
         ];
     }
 }

@@ -1,106 +1,110 @@
-// Data-access layer: calls the live Laravel API (Deliverable 3) and falls back
-// to mock data when the backend isn't running — so the app works offline now
-// and against the real API once `php artisan serve` is up. Each call returns
-// { data, live } so views can show a "demo data" hint when offline.
+// Data-access layer. Public discovery may use explicitly enabled development
+// fixtures, but authenticated reads and every mutation are server-authoritative.
 
 import api from './api'
-import * as mock from '@/data/mock'
-import { vendor as mockVendor, admin as mockAdmin } from '@/data/dashboard'
 
-export const demoDataEnabled = import.meta.env.DEV
-  && import.meta.env.VITE_ENABLE_DEMO_DATA === 'true'
+export const getCategories = () => api.get('/categories').then((r) => r.data.data)
+export const getVendors = (params) => api.get('/vendors', { params }).then((r) => r.data.data)
+export const getVendor = (slug) => api.get(`/vendors/${slug}`).then((r) => r.data.data)
 
-async function tryApi(fn, fallback) {
-  try {
-    return { data: await fn(), live: true }
-  } catch (error) {
-    if (!demoDataEnabled) throw error
-    return { data: fallback, live: false }
-  }
-}
+export const getVendorContact = (vendorId, channel = 'phone') => api.get(`/vendors/${vendorId}/contact`, { params: { channel } }).then((r) => r.data.data)
 
-export const getCategories = () =>
-  tryApi(() => api.get('/categories').then((r) => r.data.data), mock.categories)
+// Customer wishlist. Keep the paginated response intact so callers can hydrate
+// every page instead of silently treating the first 20 vendors as the full list.
+export const getFavorites = (params = {}) => api.get('/favorites', { params }).then((r) => r.data)
+export const addFavorite = (vendorId) => api.post('/favorites', { vendor_id: vendorId }).then((r) => r.data.data)
+export const removeFavorite = (vendorId) => api.delete(`/favorites/${vendorId}`)
 
-export const getVendors = (params) =>
-  tryApi(() => api.get('/vendors', { params }).then((r) => r.data.data), mock.vendors)
+// Public free-time picker and vendor CRM calendar.
+export const getPublicAvailability = (slug, params = {}) => api.get(`/vendors/${slug}/availability`, { params }).then((r) => r.data.data)
+export const getVendorCalendar = (params = {}) => api.get('/vendor/crm/calendar', { params }).then((r) => r.data.data)
+export const createAvailability = (payload) => api.post('/vendor/crm/availability', payload).then((r) => r.data.data)
+export const updateAvailability = (id, payload) => api.patch(`/vendor/crm/availability/${id}`, payload).then((r) => r.data.data)
+export const deleteAvailability = (id) => api.delete(`/vendor/crm/availability/${id}`)
+export const createAppointment = (payload) => api.post('/vendor/crm/appointments', payload).then((r) => r.data.data)
+export const updateAppointment = (id, payload) => api.patch(`/vendor/crm/appointments/${id}`, payload).then((r) => r.data.data)
+export const deleteAppointment = (id) => api.delete(`/vendor/crm/appointments/${id}`)
 
-export const getVendor = (slug) =>
-  tryApi(() => api.get(`/vendors/${slug}`).then((r) => r.data.data), mock.getVendorBySlug(slug))
-
-export const getVendorContact = (vendorId) => api.get(`/vendors/${vendorId}/contact`).then((r) => r.data.data)
-
-export const getVendorDashboard = () =>
-  tryApi(() => api.get('/vendor/overview').then((r) => r.data.data), mockVendor)
-
-export const getAdminDashboard = () =>
-  tryApi(() => api.get('/admin/dashboard').then((r) => r.data.data), mockAdmin)
+// Authenticated dashboards are always server-authoritative. An outage must be
+// visible to the operator instead of silently replacing business facts with
+// browser fixtures.
+export const getVendorDashboard = () => api.get('/vendor/overview').then((r) => r.data.data)
+export const getAdminDashboard = () => api.get('/admin/dashboard').then((r) => r.data.data)
 
 // Mutations have no offline fallback — they require the live API.
-export const createInquiry = (payload) =>
-  api.post('/inquiries', payload).then((r) => r.data.data)
+export const createInquiry = (payload, idempotencyKey) =>
+  api.post('/inquiries', payload, {
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+  }).then((r) => r.data.data)
 
-// Auth (Sanctum). These reject when the API is offline; the UI handles a demo fallback.
+// Auth (Sanctum). These deliberately have no data-layer fallback: production
+// authentication state must always come from Laravel, never a mock response.
 export const authRegister = (p) => api.post('/auth/register', p).then((r) => r.data)
 export const authLogin = (p) => api.post('/auth/login', p).then((r) => r.data)
 export const authOtpRequest = (p) => api.post('/auth/otp/request', p).then((r) => r.data)
 export const authOtpVerify = (p) => api.post('/auth/otp/verify', p).then((r) => r.data)
+export const authResendEmailVerification = (p) => api.post('/auth/email/verification/request', p).then((r) => r.data)
 export const authVerifyEmail = (p) => api.post('/auth/email/verify', p).then((r) => r.data)
+export const authForgotPassword = (p) => api.post('/auth/password/forgot', p).then((r) => r.data)
+export const authResetPassword = (p) => api.post('/auth/password/reset', p).then((r) => r.data)
+export const authMe = () => api.get('/auth/me').then((r) => r.data.data)
+export const authLogout = () => api.post('/auth/logout')
+export const updateAccountProfile = (payload) => api.put('/account/profile', payload).then((r) => r.data.data)
 
-// Admin: funnel analytics + vendor management. Reads fall back to demo data;
-// mutations require a real admin token (callers handle the offline/demo case).
-const mockFunnel = {
-  range_days: 30,
-  steps: [
-    { key: 'vendor_view', label: 'Vendor views', count: 1840, rate: null },
-    { key: 'inquiry_started', label: 'Inquiries started', count: 412, rate: 22.4 },
-    { key: 'inquiry_submitted', label: 'Inquiries sent', count: 286, rate: 69.4 },
-    { key: 'booking', label: 'Bookings', count: 64, rate: 22.4 },
-    { key: 'paid', label: 'Paid', count: 41, rate: 64.1 },
-  ],
-  top_vendors: [
-    { vendor: 'Marassi Beach Venue', views: 320 },
-    { vendor: 'Nile Pearl Ballroom', views: 268 },
-    { vendor: 'Lumière Studio', views: 240 },
-  ],
-}
-export const getFunnel = () => tryApi(() => api.get('/admin/funnel').then((r) => r.data.data), mockFunnel)
-export const adminVendors = (q = '') => tryApi(() => api.get('/admin/vendors', { params: { q } }).then((r) => r.data.data), [])
+// Authenticated admin reads also fail closed; invented analytics are unsafe.
+export const getFunnel = () => api.get('/admin/funnel').then((r) => r.data.data)
 export const adminApprove = (id) => api.patch(`/admin/vendors/${id}/approve`, { commission_rate: 10, roi_threshold: 0 }).then((r) => r.data.data)
 
 export const getMarketplacePlans = () => api.get('/marketplace/plans').then((r) => r.data.data)
-export const changeVendorPlan = (planCode) => api.post('/vendor/billing/subscription', { plan_code: planCode }).then((r) => r.data.data)
-export const createPromotion = (payload) => api.post('/vendor/promotions', payload).then((r) => r.data.data)
+export const changeVendorPlan = (planCode, idempotencyKey = null) => api.post('/vendor/billing/subscription', { plan_code: planCode }, {
+  headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+}).then((r) => r.data.data)
+export const renewVendorSubscription = (idempotencyKey) => api.post('/vendor/billing/subscription/renew', {}, {
+  headers: { 'Idempotency-Key': idempotencyKey },
+}).then((r) => r.data.data)
+export const cancelVendorSubscription = () => api.delete('/vendor/billing/subscription').then((r) => r.data.data)
+export const getSubscriptionOrders = (params = {}) => api.get('/vendor/billing/orders', { params }).then((r) => r.data)
+export const confirmSubscriptionOrderTest = (publicId) => api.post(`/vendor/billing/orders/${publicId}/test-confirm`).then((r) => r.data.data)
+export const createPromotion = (payload, idempotencyKey) => api.post('/vendor/promotions', payload, {
+  headers: { 'Idempotency-Key': idempotencyKey },
+}).then((r) => r.data.data)
+export const getPromotionOrders = (params = {}) => api.get('/vendor/promotion-orders', { params }).then((r) => r.data)
+export const confirmPromotionOrderTest = (publicId) => api.post(`/vendor/promotion-orders/${publicId}/test-confirm`).then((r) => r.data.data)
 export const adminReject = (id, reason = 'Rejected') => api.patch(`/admin/vendors/${id}/reject`, { reason }).then((r) => r.data.data)
 export const adminFeature = (id) => api.patch(`/admin/vendors/${id}/feature`).then((r) => r.data.data)
 export const adminSuspend = (id) => api.patch(`/admin/vendors/${id}/suspend`).then((r) => r.data.data)
 
-// Vendor "claim your profile" — find unclaimed leads (e.g. Google-Places seeded) and claim one.
-const mockClaimable = [
-  { id: 9001, name: 'Le Jardin Garden Hall', category: 'Wedding Halls', area: 'Sheikh Zayed', address: 'Sheikh Zayed, Giza', rating: 4.3 },
-  { id: 9002, name: 'Sunset Marquee North Coast', category: 'Wedding Halls', area: 'North Coast', address: 'Sidi Abdel Rahman', rating: 4.1 },
-  { id: 9003, name: 'Villa Rosa Events', category: 'Wedding Halls', area: 'Maadi', address: 'Corniche, Maadi', rating: 4.0 },
-]
-export const claimableVendors = (q = '') => tryApi(() => api.get('/vendor/claimable', { params: { q } }).then((r) => r.data.data), mockClaimable)
+// Vendor "claim your profile". Ownership data must never fall back to a browser fixture.
+export const claimableVendors = (q = '') => api.get('/vendor/claimable', { params: { q } }).then((r) => r.data.data)
 export const claimRequestOtp = (id) => api.post(`/vendor/claim/${id}/otp`).then((r) => r.data)
 export const claimVendor = (id, code) => api.post(`/vendor/claim/${id}`, { code }).then((r) => r.data.data)
 
-// Inquiry → booking loop (mutations require a real token; UI falls back to optimistic demo).
+// Inquiry → booking loop (mutations require a real token and server confirmation).
 export const bookingComplete = (id) => api.patch(`/bookings/${id}/complete`).then((r) => r.data.data)
+export const getCustomerInquiries = (params = {}) => api.get('/inquiries', { params }).then((r) => r.data)
+export const acceptQuoteVersion = (id) => api.post(`/quote-versions/${id}/accept`).then((r) => r.data.data)
 
 // Payments (Paymob, or test mode). initiate returns { mode:'redirect',url } or { mode:'test',payment_id }.
-export const payInitiate = (bookingId, type = 'deposit') => api.post(`/bookings/${bookingId}/pay`, { type }).then((r) => r.data.data)
+export const payInitiate = (bookingId, type = 'deposit', idempotencyKey = null) => api.post(`/bookings/${bookingId}/pay`, { type }, {
+  headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+}).then((r) => r.data.data)
 export const payTestConfirm = (paymentId) => api.post(`/payments/${paymentId}/test-confirm`).then((r) => r.data.data)
 
 // Participant-scoped booking conversations.
-export const getConversations = () => api.get('/conversations').then((r) => r.data)
-export const getConversationMessages = (conversationId) => api.get(`/conversations/${conversationId}/messages`).then((r) => r.data)
+export const getConversations = (cursor = null) => api.get('/conversations', { params: cursor ? { cursor } : {} }).then((r) => r.data)
+export const getConversationMessages = (conversationId, cursor = null) => api.get(`/conversations/${conversationId}/messages`, { params: cursor ? { cursor } : {} }).then((r) => r.data)
 export const sendConversationMessage = (conversationId, payload) => api.post(`/conversations/${conversationId}/messages`, payload).then((r) => r.data.data)
 export const markConversationRead = (conversationId, sequence) => api.patch(`/conversations/${conversationId}/read`, { sequence })
 
+// User-scoped in-app notifications. These never fall back to demo data.
+export const getNotifications = (params = {}) => api.get('/notifications', { params }).then((r) => r.data)
+export const getNotificationUnreadCount = () => api.get('/notifications/unread-count').then((r) => r.data.data.count)
+export const markNotificationRead = (notificationId) => api.patch(`/notifications/${notificationId}/read`).then((r) => r.data.data)
+export const markAllNotificationsRead = () => api.patch('/notifications/read-all')
+
 // Customer/vendor support and capability-gated staff operations.
 export const getSupportTickets = (params = {}) => api.get('/support/tickets', { params }).then((r) => r.data)
-export const getSupportTicket = (ticketId) => api.get(`/support/tickets/${ticketId}`).then((r) => r.data)
+export const getSupportTicket = (ticketId, cursor = null) => api.get(`/support/tickets/${ticketId}`, { params: cursor ? { cursor } : {} }).then((r) => r.data)
 export const createSupportTicket = (payload) => api.post('/support/tickets', payload).then((r) => r.data.data)
 export const replySupportTicket = (ticketId, payload) => api.post(`/support/tickets/${ticketId}/comments`, payload).then((r) => r.data.data)
 export const updateSupportTicket = (ticketId, payload) => api.patch(`/support/tickets/${ticketId}`, payload).then((r) => r.data.data)

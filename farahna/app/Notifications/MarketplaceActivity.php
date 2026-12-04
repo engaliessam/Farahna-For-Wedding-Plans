@@ -2,13 +2,11 @@
 
 namespace App\Notifications;
 
-use Illuminate\Bus\Queueable;
+use App\Notifications\Channels\OutboxDatabaseChannel;
 use Illuminate\Notifications\Notification;
 
 class MarketplaceActivity extends Notification
 {
-    use Queueable;
-
     public function __construct(
         private readonly string $kind,
         private readonly string $title,
@@ -17,11 +15,13 @@ class MarketplaceActivity extends Notification
         private readonly ?string $resourceType = null,
         private readonly int|string|null $resourceId = null,
         private readonly array $meta = [],
+        private readonly string $classification = 'transactional',
+        private readonly ?string $dedupeKey = null,
     ) {}
 
     public function via(object $notifiable): array
     {
-        return ['database'];
+        return [OutboxDatabaseChannel::class];
     }
 
     public function toArray(object $notifiable): array
@@ -35,5 +35,15 @@ class MarketplaceActivity extends Notification
             'resource_id' => $this->resourceId,
             'meta' => $this->meta ?: null,
         ], static fn ($value) => $value !== null);
+    }
+
+    public function outboxClassification(): string
+    {
+        return $this->classification;
+    }
+
+    public function outboxDedupeKey(): ?string
+    {
+        return $this->dedupeKey;
     }
 }

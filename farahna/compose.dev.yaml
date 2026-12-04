@@ -1,0 +1,43 @@
+services:
+  app:
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+      OPTIMIZE_LARAVEL: "false"
+
+  queue:
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+      OPTIMIZE_LARAVEL: "false"
+
+  scheduler:
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+      OPTIMIZE_LARAVEL: "false"
+
+  seed:
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+      OPTIMIZE_LARAVEL: "false"
+
+  migrate:
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      LOG_LEVEL: debug
+      OPTIMIZE_LARAVEL: "false"
+
+  mysql:
+    ports:
+      - "${MYSQL_BIND_ADDRESS:-127.0.0.1}:${MYSQL_FORWARD_PORT:-3307}:3306"
+
+  redis:
+    ports:
+      - "${REDIS_BIND_ADDRESS:-127.0.0.1}:${REDIS_FORWARD_PORT:-6380}:6379"

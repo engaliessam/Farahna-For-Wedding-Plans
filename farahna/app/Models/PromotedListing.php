@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class PromotedListing extends Model
 {
-    protected $fillable = ['vendor_id', 'vendor_subscription_id', 'placement', 'status', 'starts_at', 'ends_at', 'total_price', 'used_plan_credit', 'label', 'approved_by', 'approved_at'];
+    protected $fillable = ['vendor_id', 'vendor_subscription_id', 'promotion_order_id', 'placement', 'status', 'starts_at', 'ends_at', 'total_price', 'used_plan_credit', 'label', 'approved_by', 'approved_at'];
 
     protected function casts(): array
     {
@@ -27,5 +27,10 @@ class PromotedListing extends Model
     public function subscription()
     {
         return $this->belongsTo(VendorSubscription::class, 'vendor_subscription_id');
+    }
+
+    public function order()
+    {
+        return $this->belongsTo(PromotionOrder::class, 'promotion_order_id');
     }
 }

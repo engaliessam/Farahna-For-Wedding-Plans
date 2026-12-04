@@ -41,6 +41,7 @@ class AuthorizationMatrixTest extends TestCase
             'role' => 'customer',
             'status' => 'active',
         ]);
+        $outsider->forceFill(['email_verified_at' => now()])->save();
         $booking = Booking::where('reference', 'BKG-SEED-GROWTH')->firstOrFail();
         $conversation = Conversation::where('booking_id', $booking->id)->firstOrFail();
         $ticket = SupportTicket::where('reference', 'SUP-SEED-PAYMENT')->firstOrFail();
@@ -61,10 +62,11 @@ class AuthorizationMatrixTest extends TestCase
             'role' => 'customer',
             'status' => 'active',
         ]);
+        $outsider->forceFill(['email_verified_at' => now()])->save();
         $booking = Booking::where('reference', 'BKG-SEED-GROWTH')->firstOrFail();
         $payment = Payment::where('booking_id', $booking->id)->firstOrFail();
 
-        $this->actingAs($outsider)->postJson('/api/v1/bookings/'.$booking->id.'/pay')->assertForbidden();
+        $this->actingAs($outsider)->postJson('/api/v1/bookings/'.$booking->id.'/pay')->assertNotFound();
         $this->actingAs($outsider)->postJson('/api/v1/payments/'.$payment->id.'/test-confirm')->assertForbidden();
     }
 

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { createBookingDispute, getBookings, getDisputes, resolveDispute } from '@/services/data'
+import { fetchDisputeEvidenceBlob, uploadDisputeEvidence } from '@/services/trust'
 
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.role === 'admin')
@@ -14,6 +15,8 @@ const creating = ref(false)
 const filters = ref({ status: isAdmin.value ? 'open' : '' })
 const form = ref({ booking_id: '', reason: 'service_scope', description: '' })
 const decision = ref({ resolution: 'refund_approved', refund_amount: '', notes: '' })
+const evidencePicker = ref(null)
+const uploadingEvidence = ref(false)
 const reasons = ['service_scope', 'cancellation', 'vendor_no_show', 'customer_no_show', 'quality', 'payment', 'other']
 
 const eligibleBookings = computed(() => bookings.value.filter((booking) => Number(booking.amount_paid) > Number(booking.amount_refunded || 0) && !['refunded'].includes(booking.status)))
@@ -21,6 +24,13 @@ const eligibleBookings = computed(() => bookings.value.filter((booking) => Numbe
 function label(value) { return value?.replaceAll('_', ' ') || '' }
 function money(value, currency = 'EGP') { return `${currency} ${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
 function date(value) { return value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : '' }
+function resolutionSummary(value) {
+  return {
+    refund_approved: 'A refund was approved. See refund activity for its latest processing status.',
+    payout_released: 'The protected funds were released according to the recorded resolution.',
+    no_action: 'The dispute was closed without a refund or payout change.',
+  }[value] || 'A final decision has been recorded for this dispute.'
+}
 
 async function load(selectFirst = true) {
   try {
@@ -70,6 +80,32 @@ async function resolve() {
   }
 }
 
+async function addEvidence(event) {
+  const files = event.target.files
+  event.target.value = ''
+  if (!selected.value || !files?.length) return
+  uploadingEvidence.value = true
+  error.value = ''
+  try {
+    const uploaded = await uploadDisputeEvidence(selected.value.id, files)
+    selected.value.evidence = [...(selected.value.evidence || []), ...(uploaded || [])]
+  } catch (exception) {
+    error.value = Object.values(exception.response?.data?.errors || {})[0]?.[0] || exception.response?.data?.message || 'Evidence could not be uploaded.'
+  } finally {
+    uploadingEvidence.value = false
+  }
+}
+
+async function openEvidence(item) {
+  try {
+    const url = await fetchDisputeEvidenceBlob(item.id)
+    window.open(url, '_blank', 'noopener,noreferrer')
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (exception) {
+    error.value = exception.response?.data?.message || 'Evidence could not be opened.'
+  }
+}
+
 onMounted(async () => {
   await Promise.all([load(), loadBookings()])
 })
@@ -102,7 +138,7 @@ onMounted(async () => {
 
     <div class="overflow-hidden rounded-md border border-line-200 bg-surface-100">
       <div class="flex gap-3 border-b border-line-200 p-3">
-        <select v-model="filters.status" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="load()"><option value="">All statuses</option><option value="open">Open</option><option value="under_review">Under review</option><option value="resolved">Resolved</option></select>
+        <select v-model="filters.status" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="load()"><option value="">All statuses</option><option value="open">Open</option><option value="under_review">Under review</option><option value="resolved">Resolved</option><option value="rejected">Rejected</option></select>
       </div>
       <div class="grid min-h-[32rem] md:grid-cols-[20rem_1fr]">
         <aside class="border-b border-line-200 md:border-b-0 md:border-e">
@@ -127,12 +163,22 @@ onMounted(async () => {
           </dl>
           <div class="mt-5 rounded-sm bg-surface-50 p-4"><p class="text-xs font-bold uppercase text-ink-500">{{ label(selected.reason) }}</p><p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink-700">{{ selected.description }}</p></div>
 
-          <div v-if="selected.refunds?.length" class="mt-5">
-            <h4 class="text-sm font-semibold text-ink-900">Refund activity</h4>
-            <div v-for="refund in selected.refunds" :key="refund.id" class="mt-2 flex justify-between rounded-sm border border-line-200 p-3 text-sm"><span>{{ money(refund.amount_minor / 100, refund.currency) }}</span><strong class="capitalize text-primary-700">{{ refund.status }}</strong></div>
+          <div class="mt-5">
+            <div class="flex items-center justify-between gap-3"><h4 class="text-sm font-semibold text-ink-900">Private evidence</h4><template v-if="!isAdmin && ['open','under_review'].includes(selected.status)"><input ref="evidencePicker" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,text/plain" class="hidden" @change="addEvidence"><button class="rounded-sm border border-primary-500 px-3 py-1.5 text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="uploadingEvidence" @click="evidencePicker?.click()">{{ uploadingEvidence ? 'Uploading…' : 'Add evidence' }}</button></template></div>
+            <div v-if="selected.evidence?.length" class="mt-2 grid gap-2 sm:grid-cols-2"><button v-for="item in selected.evidence" :key="item.id" class="flex items-center justify-between rounded-sm border border-line-200 p-3 text-start text-sm" @click="openEvidence(item)"><span class="truncate font-medium text-ink-700">{{ item.name }}</span><span class="ms-3 text-xs capitalize text-ink-500">{{ label(item.scan_status) }}</span></button></div>
+            <p v-else class="mt-2 text-xs text-ink-500">No evidence files have been attached.</p>
           </div>
 
-          <div v-if="selected.resolution" class="mt-5 rounded-sm border border-line-200 p-4"><p class="text-xs font-bold uppercase text-ink-500">Resolution · {{ label(selected.resolution) }}</p><p class="mt-2 text-sm leading-6 text-ink-700">{{ selected.resolution_notes }}</p></div>
+          <div v-if="selected.refunds?.length" class="mt-5">
+            <h4 class="text-sm font-semibold text-ink-900">Refund activity</h4>
+            <div v-for="refund in selected.refunds" :key="refund.id" class="mt-2 flex justify-between rounded-sm border border-line-200 p-3 text-sm"><span>{{ money(refund.amount, refund.currency) }}</span><strong class="capitalize text-primary-700">{{ refund.status }}</strong></div>
+          </div>
+
+          <div v-if="selected.resolution" class="mt-5 rounded-sm border border-line-200 p-4">
+            <p class="text-xs font-bold uppercase text-ink-500">Resolution · {{ label(selected.resolution) }}</p>
+            <p class="mt-2 text-sm leading-6 text-ink-700">{{ resolutionSummary(selected.resolution) }}</p>
+            <p v-if="isAdmin && selected.resolution_notes" class="mt-3 border-t border-line-200 pt-3 text-sm leading-6 text-ink-700"><strong>Internal decision notes:</strong> {{ selected.resolution_notes }}</p>
+          </div>
 
           <form v-if="isAdmin && ['open', 'under_review'].includes(selected.status)" class="mt-6 space-y-3 border-t border-line-200 pt-5" @submit.prevent="resolve">
             <h4 class="font-semibold text-ink-900">Record decision</h4>

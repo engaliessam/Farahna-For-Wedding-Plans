@@ -2,140 +2,294 @@
 
 namespace App\Services;
 
+use App\Exceptions\OtpDeliveryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Throwable;
 
 /**
- * Phone OTP: generate → store (hashed, in cache, with expiry + attempt cap) →
- * dispatch. In local/dev with no provider configured the code is written to the
- * log (and returned as dev_code). When WHATSAPP_TOKEN or SMS_GATEWAY_KEY are set
- * it sends through that channel.
+ * Issues short-lived, one-time authentication codes without persisting the
+ * plaintext code or putting recipient PII in cache keys and application logs.
  */
 class OtpSender
 {
-    private const TTL = 300;        // seconds the code is valid (5 min)
+    public function __construct(private readonly TransactionalOutbox $outbox) {}
 
-    private const MAX_ATTEMPTS = 5; // wrong tries before the code is burned
-
-    /** Create + store + send a code. Returns metadata for the API response. */
     public function send(string $phone, string $channel = 'sms'): array
     {
-        $code = (string) random_int(100000, 999999);
-        Cache::put($this->key($phone), ['hash' => Hash::make($code), 'attempts' => 0], self::TTL);
-        $this->dispatch($phone, $code, $channel);
+        if (! in_array($channel, ['sms', 'whatsapp'], true)) {
+            throw new InvalidArgumentException('Unsupported OTP channel.');
+        }
 
-        return [
-            'expires_in' => self::TTL,
-            'resend_after' => 60,
-            // Convenience for local testing only — never exposed in production.
-            'dev_code' => app()->isLocal() ? $code : null,
-        ];
+        return $this->issue(
+            $this->phoneKey($phone, 'authentication'),
+            fn (string $code) => $this->dispatchPhone($phone, $code, $channel),
+        );
     }
 
-    /** True if the code matches a live, un-exhausted record (consumes it). */
     public function verify(string $phone, string $code): bool
     {
-        $rec = Cache::get($this->key($phone));
-        if (! $rec) {
-            return false;
-        }
-        if (($rec['attempts'] ?? 0) >= self::MAX_ATTEMPTS) {
-            Cache::forget($this->key($phone));
-
-            return false;
-        }
-        if (! Hash::check($code, $rec['hash'])) {
-            $rec['attempts']++;
-            Cache::put($this->key($phone), $rec, self::TTL);
-
-            return false;
-        }
-        Cache::forget($this->key($phone));
-
-        return true;
+        return $this->verifyCode($this->phoneKey($phone, 'authentication'), $code);
     }
 
-    /** Email OTP — used for registration verification. */
+    public function sendVendorClaim(string $phone, string $channel = 'sms'): array
+    {
+        if (! in_array($channel, ['sms', 'whatsapp'], true)) {
+            throw new InvalidArgumentException('Unsupported OTP channel.');
+        }
+
+        return $this->issue(
+            $this->phoneKey($phone, 'vendor-claim'),
+            fn (string $code) => $this->dispatchPhone($phone, $code, $channel),
+        );
+    }
+
+    public function verifyVendorClaim(string $phone, string $code): bool
+    {
+        return $this->verifyCode($this->phoneKey($phone, 'vendor-claim'), $code);
+    }
+
     public function sendEmail(string $email): array
     {
-        $code = (string) random_int(100000, 999999);
-        Cache::put($this->emailKey($email), ['hash' => Hash::make($code), 'attempts' => 0], self::TTL);
-        $this->dispatchEmail($email, $code);
-
-        return ['expires_in' => self::TTL, 'resend_after' => 60, 'dev_code' => app()->isLocal() ? $code : null];
+        return $this->issue(
+            $this->emailKey($email, 'verification'),
+            fn (string $code) => $this->dispatchEmail($email, $code, 'verification'),
+        );
     }
 
     public function verifyEmail(string $email, string $code): bool
     {
-        $rec = Cache::get($this->emailKey($email));
-        if (! $rec) {
-            return false;
-        }
-        if (($rec['attempts'] ?? 0) >= self::MAX_ATTEMPTS) {
-            Cache::forget($this->emailKey($email));
-
-            return false;
-        }
-        if (! Hash::check($code, $rec['hash'])) {
-            $rec['attempts']++;
-            Cache::put($this->emailKey($email), $rec, self::TTL);
-
-            return false;
-        }
-        Cache::forget($this->emailKey($email));
-
-        return true;
+        return $this->verifyCode($this->emailKey($email, 'verification'), $code);
     }
 
-    private function emailKey(string $email): string
+    public function sendPasswordReset(string $email): array
     {
-        return 'otp:email:'.strtolower(trim($email));
+        return $this->issue(
+            $this->emailKey($email, 'password-reset'),
+            fn (string $code) => $this->dispatchEmail($email, $code, 'password-reset'),
+        );
     }
 
-    private function dispatchEmail(string $email, string $code): void
+    public function verifyPasswordReset(string $email, string $code): bool
     {
-        $text = "Your Farahna verification code is {$code} (valid 5 minutes).";
+        return $this->verifyCode($this->emailKey($email, 'password-reset'), $code);
+    }
+
+    private function issue(string $key, callable $deliver): array
+    {
+        $ttl = $this->ttl();
+        $cooldown = $this->cooldown();
+
+        if (! Cache::add($this->cooldownKey($key), true, $cooldown)) {
+            throw new TooManyRequestsHttpException($cooldown, 'Please wait before requesting another code.');
+        }
+
+        $code = (string) random_int(100000, 999999);
+        Cache::put($key, [
+            'hash' => Hash::make($code),
+            'expires_at' => now()->addSeconds($ttl)->getTimestamp(),
+        ], $ttl);
+        Cache::put($this->attemptKey($key), 0, $ttl);
+
         try {
-            Mail::raw($text, fn ($m) => $m->to($email)->subject('Farahna verification code'));
-        } catch (\Throwable $e) {
-            // mailer not configured — fall through to the log
+            $deliver($code);
+        } catch (Throwable $exception) {
+            $this->forget($key, includeCooldown: true);
+
+            throw new OtpDeliveryException('The authentication code could not be delivered.', 0, $exception);
         }
-        Log::info("[Email OTP→{$email}] {$code}");
+
+        $metadata = [
+            'expires_in' => $ttl,
+            'resend_after' => $cooldown,
+        ];
+
+        if ($this->mayExposeDevelopmentCode()) {
+            $metadata['dev_code'] = $code;
+        }
+
+        return $metadata;
     }
 
-    private function key(string $phone): string
+    private function verifyCode(string $key, string $code): bool
     {
-        return 'otp:'.preg_replace('/\D/', '', $phone);
+        $lock = Cache::lock($key.':verify-lock', 5);
+
+        if (! $lock->get()) {
+            return false;
+        }
+
+        try {
+            $record = Cache::get($key);
+
+            if (! is_array($record) || ! isset($record['hash'], $record['expires_at'])) {
+                $this->forget($key);
+
+                return false;
+            }
+
+            $remainingSeconds = (int) $record['expires_at'] - now()->getTimestamp();
+
+            if ($remainingSeconds <= 0) {
+                $this->forget($key);
+
+                return false;
+            }
+
+            $attemptKey = $this->attemptKey($key);
+            $attempts = (int) Cache::get($attemptKey, 0);
+
+            if ($attempts >= $this->maxAttempts()) {
+                $this->forget($key);
+
+                return false;
+            }
+
+            if (! Hash::check($code, $record['hash'])) {
+                $attempts = (int) Cache::increment($attemptKey);
+
+                if ($attempts >= $this->maxAttempts()) {
+                    $this->forget($key);
+                }
+
+                return false;
+            }
+
+            $this->forget($key);
+
+            return true;
+        } finally {
+            $lock->release();
+        }
     }
 
-    private function dispatch(string $phone, string $code, string $channel): void
+    private function dispatchEmail(string $email, string $code, string $purpose): void
+    {
+        $mailer = (string) config('mail.default');
+
+        if (! $this->isDevelopmentEnvironment() && $this->mailerDoesNotDeliverPrivately($mailer)) {
+            throw new OtpDeliveryException('A private email delivery provider is not configured.');
+        }
+
+        $subject = $purpose === 'password-reset'
+            ? 'Farahna password reset code'
+            : 'Farahna verification code';
+        $text = $purpose === 'password-reset'
+            ? "Your Farahna password reset code is {$code} (valid 5 minutes)."
+            : "Your Farahna verification code is {$code} (valid 5 minutes).";
+
+        $this->outbox->email(
+            $email,
+            $subject,
+            $text,
+            classification: 'security',
+            dedupeKey: 'otp-email:'.hash('sha256', mb_strtolower($email).'|'.$purpose.'|'.$code),
+        );
+    }
+
+    private function dispatchPhone(string $phone, string $code, string $channel): void
     {
         $text = "Farahna code: {$code} (valid 5 minutes)";
 
-        // WhatsApp Cloud API
-        if ($channel === 'whatsapp' && config('services.whatsapp.token') && config('services.whatsapp.phone_id')) {
-            Http::withToken(config('services.whatsapp.token'))->post(
-                'https://graph.facebook.com/v20.0/'.config('services.whatsapp.phone_id').'/messages',
-                ['messaging_product' => 'whatsapp', 'to' => preg_replace('/\D/', '', $phone),
-                    'type' => 'text', 'text' => ['body' => $text]]
-            );
-
-            return;
+        $configured = $channel === 'whatsapp'
+            ? (bool) config('services.whatsapp.token') && (bool) config('services.whatsapp.phone_id')
+            : (bool) config('services.sms.key') && (bool) config('services.sms.url');
+        if (! $configured && ! $this->isDevelopmentEnvironment()) {
+            throw new OtpDeliveryException('The requested phone delivery provider is not configured.');
         }
 
-        // Generic SMS gateway
-        if (config('services.sms.key')) {
-            Http::withToken(config('services.sms.key'))->post(config('services.sms.url', 'https://example-sms-gateway.test/send'), [
-                'to' => $phone, 'message' => $text,
-            ]);
+        $dedupeKey = 'otp-'.$channel.':'.hash('sha256', preg_replace('/\D/', '', $phone).'|'.$code);
+        if ($channel === 'whatsapp') {
+            $this->outbox->whatsapp($phone, $text, classification: 'security', dedupeKey: $dedupeKey);
+        } else {
+            $this->outbox->sms($phone, $text, classification: 'security', dedupeKey: $dedupeKey);
+        }
+    }
 
-            return;
+    private function mailerDoesNotDeliverPrivately(string $mailer, array $seen = []): bool
+    {
+        if (isset($seen[$mailer])) {
+            return true;
         }
 
-        // Dev fallback — no provider configured.
-        Log::info("[OTP] {$phone} ({$channel}): {$code}");
+        $seen[$mailer] = true;
+        $transport = (string) config("mail.mailers.{$mailer}.transport", $mailer);
+
+        if (in_array($transport, ['log', 'array'], true)) {
+            return true;
+        }
+
+        if (in_array($transport, ['failover', 'roundrobin'], true)) {
+            foreach ((array) config("mail.mailers.{$mailer}.mailers", []) as $nestedMailer) {
+                if ($this->mailerDoesNotDeliverPrivately((string) $nestedMailer, $seen)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function phoneKey(string $phone, string $purpose): string
+    {
+        return 'otp:phone:'.$purpose.':'.$this->identityDigest(preg_replace('/\D/', '', $phone));
+    }
+
+    private function emailKey(string $email, string $purpose): string
+    {
+        return 'otp:email:'.$purpose.':'.$this->identityDigest(mb_strtolower(trim($email), 'UTF-8'));
+    }
+
+    private function identityDigest(string $identity): string
+    {
+        return hash_hmac('sha256', $identity, (string) config('app.key'));
+    }
+
+    private function attemptKey(string $key): string
+    {
+        return $key.':attempts';
+    }
+
+    private function cooldownKey(string $key): string
+    {
+        return $key.':cooldown';
+    }
+
+    private function forget(string $key, bool $includeCooldown = false): void
+    {
+        Cache::forget($key);
+        Cache::forget($this->attemptKey($key));
+
+        if ($includeCooldown) {
+            Cache::forget($this->cooldownKey($key));
+        }
+    }
+
+    private function ttl(): int
+    {
+        return max(60, (int) config('auth_security.otp.ttl_seconds', 300));
+    }
+
+    private function cooldown(): int
+    {
+        return max(1, (int) config('auth_security.otp.cooldown_seconds', 60));
+    }
+
+    private function maxAttempts(): int
+    {
+        return max(1, (int) config('auth_security.otp.max_attempts', 5));
+    }
+
+    private function mayExposeDevelopmentCode(): bool
+    {
+        return $this->isDevelopmentEnvironment()
+            && (bool) config('auth_security.otp.expose_dev_code', false);
+    }
+
+    private function isDevelopmentEnvironment(): bool
+    {
+        return app()->environment(['local', 'testing']);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Models\Booking;
+use App\Models\CommissionAgreement;
 use App\Models\CommissionRecord;
 use App\Models\ReviewEligibility;
 
@@ -51,6 +52,24 @@ class BookingObserver
             ['booking_id' => $booking->id, 'reviewer_id' => $booking->user_id],
             ['vendor_id' => $booking->vendor_id, 'eligible_at' => now()],
         );
+
+        $record = CommissionRecord::query()->where('booking_id', $booking->id)->lockForUpdate()->first();
+        if (! $record || $record->roi_applied) {
+            return;
+        }
+
+        $agreement = CommissionAgreement::query()->where('vendor_id', $booking->vendor_id)->lockForUpdate()->first();
+        if ($agreement) {
+            $cumulative = round((float) $agreement->cumulative_revenue + (float) $booking->total_amount, 2);
+            $reached = $cumulative + 0.00001 >= (float) $agreement->roi_threshold;
+            $agreement->update([
+                'cumulative_revenue' => $cumulative,
+                'roi_reached' => $agreement->roi_reached || $reached,
+                'roi_reached_at' => $agreement->roi_reached_at ?? ($reached ? now() : null),
+                'billing_active' => $agreement->billing_active || $reached,
+            ]);
+        }
+        $record->update(['roi_applied' => true]);
 
     }
 }

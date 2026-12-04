@@ -1,33 +1,41 @@
 <script setup>
-import { toast } from '@/lib/toast'
+import { useL } from '@/i18n'
 
-// [label, route|null]. null → no page yet, show a friendly toast.
+const L = useL()
+
 const cols = [
-  { title: 'Categories', items: [
-    ['Wedding Halls', '/halls'], ['Makeup', '/makeup'], ['Photography', '/photographers'], ['Dresses', '/dress-stores'],
+  { title: ['Categories', 'الفئات'], items: [
+    [['Wedding halls', 'قاعات الأفراح'], '/halls'],
+    [['Makeup artists', 'خبيرات التجميل'], '/makeup'],
+    [['Photographers', 'المصوّرون'], '/photographers'],
+    [['Wedding dresses', 'فساتين الزفاف'], '/dress-stores'],
   ] },
-  { title: 'Cities', items: [
-    ['Cairo', '/halls'], ['Giza', '/halls'], ['Alexandria', '/halls'], ['North Coast', '/halls'],
+  { title: ['Mansoura districts', 'أحياء المنصورة'], items: [
+    [['El Mashaya', 'المشاية'], { path: '/halls', query: { q: 'المشاية' } }],
+    [['Toriel', 'توريل'], { path: '/halls', query: { q: 'توريل' } }],
+    [['El Gomhoria', 'الجمهورية'], { path: '/halls', query: { q: 'الجمهورية' } }],
   ] },
-  { title: 'Company', items: [
-    ['About', null], ['For vendors', '/login'], ['Help', null], ['Contact', null],
+  { title: ['Company', 'فرحنا'], items: [
+    [['About', 'عن فرحنا'], '/about'],
+    [['For vendors', 'للموردين'], '/for-vendors'],
+    [['Help', 'المساعدة'], '/help'],
+    [['Contact', 'تواصلي معانا'], '/contact'],
   ] },
 ]
 </script>
 
 <template>
   <footer class="mt-16 bg-primary-900 text-surface-100">
-    <div class="mx-auto grid max-w-[1240px] grid-cols-1 gap-8 px-5 py-12 sm:grid-cols-2 lg:grid-cols-4">
-      <div>
-        <div class="font-display text-h3 font-bold">Farahna</div>
-        <p class="mt-2 text-[14px] text-primary-100">Egypt's wedding-services marketplace.</p>
+    <div class="mx-auto grid max-w-[1240px] grid-cols-2 gap-8 px-5 py-12 lg:grid-cols-4">
+      <div class="col-span-2 lg:col-span-1">
+        <div class="font-display text-h3 font-bold">{{ L('Farahna', 'فرحنا') }}</div>
+        <p class="mt-2 text-[14px] text-primary-100">{{ L('Wedding halls and services in Mansoura, in one place.', 'قاعات وخدمات الأفراح في المنصورة، في مكان واحد.') }}</p>
       </div>
-      <div v-for="c in cols" :key="c.title">
-        <div class="mb-3 text-[14px] font-semibold text-secondary-500">{{ c.title }}</div>
+      <div v-for="c in cols" :key="c.title[0]">
+        <div class="mb-3 text-[14px] font-semibold text-secondary-500">{{ L(c.title[0], c.title[1]) }}</div>
         <ul class="space-y-2 text-[14px] text-primary-100">
-          <li v-for="i in c.items" :key="i[0]">
-            <RouterLink v-if="i[1]" :to="i[1]" class="hover:text-white">{{ i[0] }}</RouterLink>
-            <button v-else type="button" class="hover:text-white" @click="toast('Coming soon')">{{ i[0] }}</button>
+          <li v-for="i in c.items" :key="i[0][0]">
+            <RouterLink :to="i[1]" class="hover:text-white hover:underline">{{ L(i[0][0], i[0][1]) }}</RouterLink>
           </li>
         </ul>
       </div>

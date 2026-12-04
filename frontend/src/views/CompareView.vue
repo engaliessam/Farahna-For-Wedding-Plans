@@ -1,25 +1,36 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useCompareStore } from '@/stores/compare'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import { coverFor, categoryImage } from '@/data/images'
-import { vendors } from '@/data/mock'
+import { getVendor } from '@/services/data'
 import { absoluteUrl, copyText, whatsappShare, nativeShare } from '@/lib/share'
 import { toast } from '@/lib/toast'
+import { hasReliableRating } from '@/lib/rating'
 
 const compare = useCompareStore()
 const route = useRoute()
 const { locale } = useI18n()
 const L = (en, ar) => (locale.value === 'ar' ? ar : en)
+const loadError = ref('')
 
 // A shared shortlist link (/compare?v=slug1,slug2) hydrates the comparison.
-onMounted(() => {
-  const slugs = String(route.query.v || '').split(',').map((s) => s.trim()).filter(Boolean)
+onMounted(async () => {
+  const slugs = String(route.query.v || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4)
   if (slugs.length) {
-    const list = slugs.map((s) => vendors.find((v) => v.slug === s)).filter(Boolean)
+    const responses = await Promise.allSettled(slugs.map((slug) => getVendor(slug)))
+    const list = responses.filter((response) => response.status === 'fulfilled').map((response) => response.value)
     if (list.length) compare.replace(list)
+    if (list.length !== slugs.length) loadError.value = L('Some shared vendors are no longer available.', 'بعض مقدمي الخدمات في الرابط لم يعودوا متاحين.')
+    return
+  }
+  // Saved selections hold list-card data only; refresh them for capacity and packages.
+  if (compare.items.length) {
+    const responses = await Promise.allSettled(compare.items.map((item) => getVendor(item.slug)))
+    const fresh = responses.filter((response) => response.status === 'fulfilled').map((response) => response.value)
+    if (fresh.length) compare.replace(fresh)
   }
 })
 
@@ -41,7 +52,7 @@ const CAT = {
 }
 const typeOf = (v) => v.type || v.category?.slug || 'hall'
 const catLabel = (v) => (CAT[typeOf(v)] || CAT.hall)[locale.value]
-const money = (p) => 'EGP ' + (Number(p) || 0).toLocaleString()
+const money = (p) => L('EGP ', 'ج.م ') + (Number(p) || 0).toLocaleString()
 const onErr = (e, v) => { e.target.src = categoryImage(v) }
 
 const cheapest = computed(() => {
@@ -51,16 +62,18 @@ const cheapest = computed(() => {
 })
 const topRated = computed(() => {
   let best = null
-  for (const v of compare.items) if (best === null || Number(v.rating) > Number(best.rating)) best = v
+  for (const v of compare.items) if (hasReliableRating(v) && (best === null || Number(v.rating) > Number(best.rating))) best = v
   return best?.slug
 })
 
 const cols = computed(() => `160px repeat(${compare.count}, minmax(190px, 1fr))`)
 const rows = [
   { key: 'price', label: ['Starting price', 'السعر يبدأ من'], val: (v) => money(v.price_from), best: (v) => v.slug === cheapest.value },
-  { key: 'rating', label: ['Rating', 'التقييم'], val: (v) => (Number(v.rating) ? Number(v.rating).toFixed(1) + ' ★' : '—'), best: (v) => v.slug === topRated.value },
+  { key: 'rating', label: ['Rating', 'التقييم'], val: (v) => (hasReliableRating(v) ? Number(v.rating).toFixed(1) + ' ★' : L('New', 'جديد')), best: (v) => v.slug === topRated.value },
   { key: 'reviews', label: ['Reviews', 'التقييمات'], val: (v) => v.reviews_count ?? 0 },
-  { key: 'area', label: ['Area', 'المنطقة'], val: (v) => v.area || '—' },
+  { key: 'capacity', label: ['Seated guests', 'عدد الجلوس'], val: (v) => (Number(v.venue?.seated_capacity) ? Number(v.venue.seated_capacity).toLocaleString() : '—') },
+  { key: 'packages', label: ['Packages', 'الباقات'], val: (v) => (Array.isArray(v.packages) && v.packages.length ? v.packages.length : '—') },
+  { key: 'area', label: ['District', 'الحي'], val: (v) => (locale.value === 'ar' && v.area_ar) || v.area || '—' },
   { key: 'verified', label: ['Verified', 'موثّق'], val: (v) => (v.is_verified ? '✓' : '—') },
 ]
 </script>
@@ -76,6 +89,10 @@ const rows = [
         class="inline-flex items-center gap-2 rounded-pill bg-primary-700 px-4 py-2 text-[14px] font-semibold text-white transition hover:bg-primary-900">
         <SvgIcon name="share" :size="16" />{{ L('Share shortlist', 'مشاركة القائمة') }}
       </button>
+    </div>
+
+    <div v-if="loadError" class="mb-5 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
+      {{ loadError }}
     </div>
 
     <!-- empty -->

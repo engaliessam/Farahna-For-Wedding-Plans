@@ -1,9 +1,9 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import api from '@/services/api'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import { useAuthStore } from '@/stores/auth'
+import { getNotifications, getNotificationUnreadCount, markAllNotificationsRead, markNotificationRead } from '@/services/data'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -11,36 +11,88 @@ const open = ref(false)
 const loading = ref(false)
 const items = ref([])
 const unread = ref(0)
-let poller
+const error = ref('')
+const loadingMore = ref(false)
+const markingAll = ref(false)
+const markingId = ref(null)
+const nextPage = ref(null)
+let pollTimer
+let refreshPromise = null
+let stopped = false
 
-async function refresh(countOnly = false) {
-  try {
-    if (countOnly) {
-      const response = await api.get('/notifications/unread-count')
-      unread.value = response.data.data.count
-      return
+function errorMessage(exception, fallback) {
+  if (exception.response?.status === 429) return 'Notification updates are temporarily rate limited.'
+  if (!exception.response) return 'Farahna could not be reached. Check your connection and try again.'
+  return exception.response?.data?.message || fallback
+}
+
+function mergeById(values) {
+  return [...new Map(values.map((item) => [item.id, item])).values()]
+}
+
+async function refresh({ countOnly = false, append = false } = {}) {
+  const previous = refreshPromise
+
+  const operation = (async () => {
+    try {
+      if (previous) await previous
+      if (!auth.isAuthenticated || stopped || (append && !nextPage.value)) return
+
+      if (countOnly) {
+        const count = await getNotificationUnreadCount()
+        if (!stopped) {
+          unread.value = count
+          error.value = ''
+        }
+        return
+      }
+
+      if (append) loadingMore.value = true
+      else loading.value = true
+      const response = await getNotifications({ per_page: 8, page: append ? nextPage.value : 1 })
+      if (stopped) return
+
+      const paginator = response.data || {}
+      items.value = append ? mergeById([...items.value, ...(paginator.data || [])]) : (paginator.data || [])
+      nextPage.value = paginator.current_page < paginator.last_page ? paginator.current_page + 1 : null
+      unread.value = response.unread_count || 0
+      error.value = ''
+    } catch (exception) {
+      if (!stopped) error.value = errorMessage(exception, 'Notifications could not be loaded.')
+    } finally {
+      if (append) loadingMore.value = false
+      else if (!countOnly) loading.value = false
     }
-    loading.value = true
-    const response = await api.get('/notifications', { params: { per_page: 8 } })
-    items.value = response.data.data.data
-    unread.value = response.data.unread_count
-  } catch {
-    // Authentication can still be restoring during initial navigation.
+  })()
+
+  refreshPromise = operation
+  try {
+    await operation
   } finally {
-    loading.value = false
+    if (refreshPromise === operation) refreshPromise = null
   }
 }
 
 async function toggle() {
   open.value = !open.value
-  if (open.value) await refresh()
+  if (open.value) await refresh({ countOnly: false })
 }
 
 async function select(item) {
-  if (!item.read_at) {
-    await api.patch(`/notifications/${item.id}/read`)
-    item.read_at = new Date().toISOString()
-    unread.value = Math.max(0, unread.value - 1)
+  if (markingId.value || markingAll.value) return
+  if (!item.read_at && markingId.value !== item.id) {
+    markingId.value = item.id
+    try {
+      const updated = await markNotificationRead(item.id)
+      Object.assign(item, updated)
+      unread.value = Math.max(0, unread.value - 1)
+      error.value = ''
+    } catch (exception) {
+      error.value = errorMessage(exception, 'This notification could not be marked as read.')
+      return
+    } finally {
+      markingId.value = null
+    }
   }
   open.value = false
   if (item.data.action_url?.startsWith('/')) {
@@ -50,16 +102,43 @@ async function select(item) {
 }
 
 async function readAll() {
-  await api.patch('/notifications/read-all')
-  items.value = items.value.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() }))
-  unread.value = 0
+  if (markingAll.value || markingId.value) return
+  markingAll.value = true
+  try {
+    await markAllNotificationsRead()
+    const readAt = new Date().toISOString()
+    items.value = items.value.map((item) => ({ ...item, unread: false, read_at: item.read_at || readAt }))
+    unread.value = 0
+    error.value = ''
+  } catch (exception) {
+    error.value = errorMessage(exception, 'Notifications could not be marked as read.')
+  } finally {
+    markingAll.value = false
+  }
+}
+
+function schedulePoll() {
+  if (!stopped) pollTimer = window.setTimeout(poll, 60000)
+}
+
+async function poll() {
+  if (stopped) return
+  if (
+    document.visibilityState !== 'hidden'
+    && !refreshPromise
+    && !markingId.value
+    && !markingAll.value
+  ) await refresh({ countOnly: !open.value })
+  schedulePoll()
 }
 
 onMounted(() => {
-  refresh(true)
-  poller = window.setInterval(() => refresh(true), 60000)
+  refresh({ countOnly: true }).finally(schedulePoll)
 })
-onBeforeUnmount(() => window.clearInterval(poller))
+onBeforeUnmount(() => {
+  stopped = true
+  window.clearTimeout(pollTimer)
+})
 </script>
 
 <template>
@@ -75,8 +154,9 @@ onBeforeUnmount(() => window.clearInterval(poller))
     <section v-if="open" class="absolute end-0 top-11 z-50 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-md border border-line-200 bg-surface-100 shadow-3">
       <header class="flex items-center justify-between border-b border-line-200 px-4 py-3">
         <h2 class="font-semibold text-ink-900">Notifications</h2>
-        <button v-if="unread" type="button" class="text-xs font-semibold text-primary-700 hover:text-primary-900" @click="readAll">Mark all read</button>
+        <button v-if="unread" type="button" class="text-xs font-semibold text-primary-700 hover:text-primary-900 disabled:opacity-50" :disabled="markingAll" @click="readAll">{{ markingAll ? 'Marking…' : 'Mark all read' }}</button>
       </header>
+      <p v-if="error" class="bg-danger/10 px-4 py-2 text-xs font-medium text-danger" role="alert">{{ error }}</p>
       <p v-if="loading" class="px-4 py-8 text-center text-sm text-ink-500">Loading…</p>
       <p v-else-if="!items.length" class="px-4 py-8 text-center text-sm text-ink-500">You are all caught up.</p>
       <div v-else class="max-h-96 overflow-y-auto">
@@ -88,6 +168,9 @@ onBeforeUnmount(() => window.clearInterval(poller))
               <span class="mt-0.5 block text-xs leading-5 text-ink-500">{{ item.data.body }}</span>
             </span>
           </span>
+        </button>
+        <button v-if="nextPage" type="button" class="block w-full px-4 py-3 text-center text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMore" @click="refresh({ append: true })">
+          {{ loadingMore ? 'Loading…' : 'Load older notifications' }}
         </button>
       </div>
     </section>

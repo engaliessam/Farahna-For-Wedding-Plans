@@ -4,7 +4,7 @@ This implementation uses PostgreSQL 17 for development and production parity, Re
 
 ## Local services
 
-1. Copy `.env.example` to `.env` and set `DB_PASSWORD`.
+1. Copy `.env.example` to `.env`, set a non-default `DB_PASSWORD`, and set `APP_KEY` to the output of `php artisan key:generate --show`. Compose intentionally refuses to start with an empty application key.
 2. Start the complete stack with `docker compose up --build -d`.
 3. Open `http://localhost:8080`. The application container runs migrations under a distributed migration lock before PHP-FPM starts.
 4. Inspect startup with `docker compose ps` and `docker compose logs -f app backend frontend queue scheduler`.
@@ -31,6 +31,6 @@ Direct client-created and manually confirmed bookings have been removed from the
 - Use managed PostgreSQL with automated backups, point-in-time recovery, connection pooling, TLS, and at least one tested restore before launch.
 - Run migrations with a dedicated deployment identity. The application identity should not own the database or have schema-changing privileges.
 - Use managed Redis with authentication/TLS and separate logical or physical instances for queues versus disposable cache at scale.
-- Set Paymob, S3-compatible private storage, mail/SMS, and broadcasting credentials through a secret manager.
+- Set Paymob, S3-compatible private storage, mail/SMS, and broadcasting credentials through a secret manager. The example uses local storage and the log mailer so a clean development install does not depend on optional AWS packages; install `league/flysystem-aws-s3-v3` before selecting the S3 disk.
 - The `payment_webhook_events` table is an immutable provider inbox. Monitor `failed` events and reconcile them operationally.
 - Expired holds are ignored by transactional queries immediately; the one-minute scheduler only performs cleanup.

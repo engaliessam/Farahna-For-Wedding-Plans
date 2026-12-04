@@ -22,7 +22,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('width')->nullable();
             $table->unsignedSmallInteger('height')->nullable();
             $table->unsignedSmallInteger('duration_seconds')->nullable();
-            $table->enum('moderation_status', ['pending', 'approved', 'rejected'])->default('approved');
+            $table->enum('moderation_status', ['pending', 'approved', 'rejected'])->default('pending');
             $table->timestamps();
             $table->index('is_cover');
         });

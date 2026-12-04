@@ -41,14 +41,39 @@ return [
         'places_key' => env('GOOGLE_PLACES_API_KEY'),
     ],
 
-    // OTP delivery (App\Services\OtpSender). Leave blank in dev — codes are logged.
+    // OTP delivery (App\Services\OtpSender). Local simulation logs only redacted metadata, never OTP codes.
     'whatsapp' => [
         'token' => env('WHATSAPP_TOKEN'),
         'phone_id' => env('WHATSAPP_PHONE_ID'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v23.0'),
     ],
     'sms' => [
         'key' => env('SMS_GATEWAY_KEY'),
         'url' => env('SMS_GATEWAY_URL'),
+    ],
+
+    // Claude (App\Services\Ai\AiClient). No key = every AI feature uses its
+    // rule-based fallback. Key lives in the server env only.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'model' => env('AI_MODEL', 'claude-opus-5-5'),
+        'enabled' => env('AI_ENABLED', true),
+        'timeout' => (float) env('AI_TIMEOUT', 45),
+        'daily_limit_guest' => (int) env('AI_DAILY_LIMIT_GUEST', 30),
+        'daily_limit_user' => (int) env('AI_DAILY_LIMIT_USER', 80),
+        'daily_limit_vendor' => (int) env('AI_DAILY_LIMIT_VENDOR', 60),
+        // USD per 1M tokens, for the usage log's cost estimate.
+        'price_input' => (float) env('AI_PRICE_INPUT', 4.0),
+        'price_output' => (float) env('AI_PRICE_OUTPUT', 20.0),
+    ],
+
+    // Dress virtual try-on (FASHN v1.6 on fal.ai). No key = feature hidden.
+    'fal' => [
+        'key' => env('FAL_KEY'),
+        'tryon_endpoint' => env('FAL_TRYON_ENDPOINT', 'https://fal.run/fal-ai/fashn/tryon/v1.6'),
+        'tryon_daily_limit' => (int) env('TRYON_DAILY_LIMIT', 3),
+        'tryon_timeout' => (int) env('TRYON_TIMEOUT', 50),
+        'tryon_cost_usd' => (float) env('TRYON_COST_USD', 0.075),
     ],
 
     // Paymob Accept (App\Services\PaymentService). Blank = test mode.

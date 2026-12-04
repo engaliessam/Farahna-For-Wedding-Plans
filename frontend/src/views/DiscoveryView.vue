@@ -21,14 +21,15 @@ const labels = {
   dress: ['dress stores', 'محلات الفساتين'],
 }
 const sync = () => {
+  if (route.name !== 'category') return
   store.category = ROUTE_CAT[route.params.category] || 'hall'
-  store.q = route.query.q || ''
+  store.fromQuery(route.query)
   store.load()
   track('discovery_view', { category: store.category, q: store.q })
 }
 
 onMounted(sync)
-watch(() => [route.params.category, route.query.q], sync)
+watch(() => [route.params.category, JSON.stringify(route.query)], sync)
 </script>
 
 <template>
@@ -50,7 +51,7 @@ watch(() => [route.params.category, route.query.q], sync)
         <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></svg>
       </div>
       <h3 class="mt-4 font-display text-h3 font-semibold text-ink-900">{{ L('No matches', 'لا توجد نتائج') }}</h3>
-      <p class="mt-1 text-ink-500">{{ L('Try another area or category.', 'جرّبي منطقة أو فئة أخرى.') }}</p>
+      <p class="mt-1 text-ink-500">{{ L('Try another district or category, or clear the filters.', 'جرّبي حي أو فئة تانية، أو امسحي الفلاتر.') }}</p>
     </div>
 
     <!-- map view -->

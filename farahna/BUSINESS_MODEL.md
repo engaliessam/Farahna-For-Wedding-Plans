@@ -28,6 +28,8 @@ The resolution center gives customers and vendors a single ownership-scoped disp
 
 Verified reviews are unlocked only by completed protected bookings and consumed exactly once. Customers can submit overall and aspect ratings, vendors can post a public response only to their own published reviews, and admins can hide or republish reviews with a recorded customer-facing reason. Vendor rating averages and review counts are recalculated from published verified reviews after every submission or moderation decision.
 
+Every vendor account includes a CRM calendar. Vendors publish or block dated daytime, evening, or full-day periods, apply optional time and price overrides, and manage private client appointments. The CRM overlays protected reservations and live quote holds without allowing vendors to edit those transactional records. Public vendor profiles expose only currently bookable periods; private client details and notes never leave the vendor console. Appointment, hold, booking, and blocked-period conflicts are checked again inside the quote-acceptance transaction.
+
 Each accepted booking stores vendor and customer consent timestamps plus the exact cancellation-policy version. Either booking party may open one active dispute, optionally referencing vendor-scoped evidence. Admin resolution can approve a refund for gateway processing, release an eligible payout, or close with no financial action.
 
 Paid plans begin with a bounded 14-day trial. Production recurring collection still requires a subscription-capable payment-provider agreement; booking deposits continue through the existing Paymob/test payment flow.
@@ -60,6 +62,10 @@ Promotions are always disclosed as `Sponsored`. Plan credits can cover a promoti
 - `PATCH /api/v1/vendor/reviews/{review}/respond`
 - `GET /api/v1/admin/reviews`
 - `PATCH /api/v1/admin/reviews/{review}/moderate`
+- `GET /api/v1/vendors/{slug}/availability`
+- `GET /api/v1/vendor/crm/calendar`
+- `POST|PATCH|DELETE /api/v1/vendor/crm/availability`
+- `POST|PATCH|DELETE /api/v1/vendor/crm/appointments`
 
 ## Development seed scenarios
 

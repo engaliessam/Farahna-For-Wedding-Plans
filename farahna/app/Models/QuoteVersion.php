@@ -6,8 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class QuoteVersion extends Model
 {
+    protected $hidden = ['payload_hash', 'created_by', 'accepted_by'];
+
     protected $fillable = [
-        'quote_id', 'version', 'package_id', 'created_by', 'event_date', 'time_slot',
+        'quote_id', 'version', 'package_id', 'created_by', 'event_date', 'time_slot', 'starts_at', 'ends_at',
         'guest_count', 'total_amount', 'deposit_amount', 'currency', 'terms_snapshot',
         'payload_hash', 'valid_until', 'sent_at', 'accepted_at', 'accepted_by',
     ];

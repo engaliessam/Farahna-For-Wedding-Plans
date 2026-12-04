@@ -23,6 +23,7 @@ use App\Models\SupportComment;
 use App\Models\SupportTicket;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\VendorAppointment;
 use App\Models\VendorCategory;
 use App\Models\VendorSubscription;
 use App\Notifications\MarketplaceActivity;
@@ -72,12 +73,16 @@ class BusinessModelSeeder extends Seeder
             return [$category->slug => $category];
         });
 
-        $admin = $this->user('admin@farahna.test', 'Farahna Admin', 'admin', '+201000000001');
-        $couple = $this->user('couple@farahna.test', 'Mansoura Couple', 'customer', '+201000000002');
-        $starterOwner = $this->user('venue@farahna.test', 'Nile Garden Owner', 'vendor', '+201000000011');
-        $growthOwner = $this->user('photo@farahna.test', 'Delta Lens Owner', 'vendor', '+201000000012');
-        $proOwner = $this->user('makeup@farahna.test', 'Lamia Beauty Owner', 'vendor', '+201000000013');
-        $outsideOwner = $this->user('outside@farahna.test', 'Outside Market Owner', 'vendor', '+201000000014');
+        // Keep business-model fixtures in their own deterministic number range.
+        // The legacy wedding_seed_data.sql fixture already owns +201000000001
+        // and +201000000002, so reusing those numbers would violate the unique
+        // users.phone constraint when both fixture sets share a development DB.
+        $admin = $this->user('admin@farahna.test', 'Farahna Admin', 'admin', '+201099990001');
+        $couple = $this->user('couple@farahna.test', 'Mansoura Couple', 'customer', '+201099990002');
+        $starterOwner = $this->user('venue@farahna.test', 'Nile Garden Owner', 'vendor', '+201099990003');
+        $growthOwner = $this->user('photo@farahna.test', 'Delta Lens Owner', 'vendor', '+201099990004');
+        $proOwner = $this->user('makeup@farahna.test', 'Lamia Beauty Owner', 'vendor', '+201099990005');
+        $outsideOwner = $this->user('outside@farahna.test', 'Outside Market Owner', 'vendor', '+201099990006');
 
         $vendors = collect([
             'starter' => [$starterOwner, $categories['hall'], $areas['el-mashaya-mansoura'], 'Nile Garden Mansoura', 'nile-garden-mansoura', 80000, 180000, 4.7],
@@ -135,8 +140,32 @@ class BusinessModelSeeder extends Seeder
                 'price_type' => 'fixed', 'currency' => 'EGP', 'time_slot' => 'evening', 'day_type' => 'any',
                 'inclusions' => ['Written scope', 'Protected deposit', 'Rescheduling terms'], 'is_active' => true,
             ]);
-            AvailabilitySlot::updateOrCreate(['vendor_id' => $vendor->id, 'date' => now()->addMonths(4)->toDateString(), 'time_slot' => 'evening'], ['status' => 'available']);
+            $this->availabilitySlot($vendor, now()->addMonths(4)->toDateString(), 'evening', ['status' => 'available']);
+            $this->availabilitySlot(
+                $vendor,
+                now()->addDays(7)->toDateString(),
+                'daytime',
+                ['starts_at' => '10:00', 'ends_at' => '16:00', 'status' => 'available', 'note' => 'CRM public free-time test case']
+            );
+            $this->availabilitySlot(
+                $vendor,
+                now()->addDays(14)->toDateString(),
+                'evening',
+                ['starts_at' => '17:00', 'ends_at' => '23:00', 'status' => 'available']
+            );
         }
+
+        $this->availabilitySlot(
+            $vendors['growth'],
+            now()->addDays(11)->toDateString(),
+            'evening',
+            ['starts_at' => '17:00', 'ends_at' => '23:00', 'status' => 'blocked', 'note' => 'Equipment maintenance']
+        );
+        VendorAppointment::updateOrCreate(
+            ['vendor_id' => $vendors['growth']->id, 'title' => 'Pre-wedding consultation', 'date' => now()->addDays(10)->toDateString()],
+            ['client_name' => 'Mariam Hassan', 'client_phone' => '+201001234567', 'time_slot' => 'daytime',
+                'starts_at' => '11:00', 'ends_at' => '12:00', 'status' => 'scheduled', 'notes' => 'Review the photography timeline and shot list.']
+        );
 
         $this->seedBookingCase($couple, $vendors['starter'], 'BKG-SEED-STARTER', 100000, 'deposit_paid', false);
         $this->seedBookingCase($couple, $vendors['growth'], 'BKG-SEED-GROWTH', 40000, 'deposit_paid', false);
@@ -237,8 +266,29 @@ class BusinessModelSeeder extends Seeder
     {
         return User::withTrashed()->updateOrCreate(['email' => $email], [
             'name' => $name, 'phone' => $phone, 'password' => Hash::make('Password123!'),
-            'role' => $role, 'locale' => 'ar', 'status' => 'active', 'email_verified_at' => now(), 'deleted_at' => null,
+            'role' => $role, 'locale' => 'ar', 'status' => 'active',
+            'email_verified_at' => now(), 'phone_verified_at' => now(), 'deleted_at' => null,
         ]);
+    }
+
+    private function availabilitySlot(Vendor $vendor, string $date, string $timeSlot, array $attributes): AvailabilitySlot
+    {
+        // Date casts are stored as midnight timestamps by SQLite but as DATE
+        // values by MySQL/PostgreSQL. A whereDate lookup keeps repeat seeding
+        // portable instead of missing the row and violating the unique key.
+        $slot = AvailabilitySlot::query()
+            ->where('vendor_id', $vendor->id)
+            ->whereDate('date', $date)
+            ->where('time_slot', $timeSlot)
+            ->first() ?? new AvailabilitySlot([
+                'vendor_id' => $vendor->id,
+                'date' => $date,
+                'time_slot' => $timeSlot,
+            ]);
+
+        $slot->fill($attributes)->save();
+
+        return $slot;
     }
 
     private function seedBookingCase(User $couple, Vendor $vendor, string $reference, float $total, string $status, bool $completed): void
@@ -247,12 +297,13 @@ class BusinessModelSeeder extends Seeder
         $fee = round($total * $rate / 100, 2);
         $booking = Booking::updateOrCreate(['reference' => $reference], [
             'user_id' => $couple->id, 'vendor_id' => $vendor->id, 'event_type' => 'wedding',
-            'event_date' => now()->addMonths(4)->toDateString(), 'time_slot' => 'evening',
+            'event_date' => ($completed ? now()->subWeek() : now()->addMonths(4))->toDateString(), 'time_slot' => 'evening',
             'total_amount' => $total, 'deposit_amount' => $total * .2, 'currency' => 'EGP',
             'status' => $status, 'payment_status' => $completed ? 'paid' : 'partial', 'amount_paid' => $completed ? $total : $total * .2,
             'commission_rate' => $rate, 'commission_amount' => $fee, 'platform_fee_amount' => min($fee, $total * .2),
             'vendor_payout_amount' => max(0, $total * .2 - $fee), 'protection_status' => 'protected',
-            'confirmed_at' => now()->subWeek(), 'payout_available_at' => now()->addMonths(4)->addDay(),
+            'confirmed_at' => now()->subWeeks(2),
+            'payout_available_at' => $completed ? now()->subDays(6) : now()->addMonths(4)->addDay(),
             'vendor_agreed_at' => now()->subWeek(), 'customer_agreed_at' => now()->subWeek(),
             'cancellation_policy_snapshot' => config('marketplace.cancellation_policy'),
         ]);

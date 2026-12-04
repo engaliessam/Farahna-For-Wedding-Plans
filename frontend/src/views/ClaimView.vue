@@ -8,33 +8,38 @@ import { toast } from '@/lib/toast'
 const q = ref('')
 const rows = ref([])
 const loading = ref(false)
+const loadError = ref('')
 const claimedName = ref('')
 
 const otpFor = ref(null) // vendor currently being verified
 const code = ref('')
 const otpInfo = ref('')
-const otpDevCode = ref('')
 const verifying = ref(false)
 
 async function search() {
   loading.value = true
-  const r = await claimableVendors(q.value)
-  rows.value = r.data || []
-  loading.value = false
+  loadError.value = ''
+  try {
+    rows.value = await claimableVendors(q.value)
+  } catch (error) {
+    rows.value = []
+    loadError.value = error.response?.data?.message || 'Business listings are temporarily unavailable.'
+  } finally {
+    loading.value = false
+  }
 }
 onMounted(search)
 
 async function startClaim(v) {
   try {
     const r = await claimRequestOtp(v.id)
-    otpDevCode.value = r.dev_code || ''
     otpInfo.value = r.dev_code
       ? `Code sent to ${r.masked_phone || 'the listing'} · dev code ${r.dev_code}`
       : `We sent a code to the business number on this listing (${r.masked_phone || '••••'}).`
   } catch (e) {
     if (e?.response?.status === 409) { toast('That listing was just claimed.'); return }
-    otpDevCode.value = '123456'
-    otpInfo.value = 'Demo mode — use code 123456'
+    toast(e?.response?.data?.message || 'The verification code could not be sent.')
+    return
   }
   code.value = ''
   otpFor.value = v
@@ -46,11 +51,9 @@ async function confirmClaim() {
   try {
     await claimVendor(otpFor.value.id, code.value)
   } catch (e) {
-    if (e?.response?.status !== 422 && code.value === (otpDevCode.value || '123456')) {
-      // offline/demo — accept the shown code
-    } else {
-      toast('Invalid or expired code'); verifying.value = false; return
-    }
+    toast(e?.response?.data?.message || 'Invalid or expired code')
+    verifying.value = false
+    return
   }
   claimedName.value = otpFor.value.name
   rows.value = rows.value.filter((x) => x.id !== otpFor.value.id)
@@ -96,6 +99,10 @@ async function confirmClaim() {
       </div>
 
       <div v-if="loading" class="mt-6 text-center text-ink-500">Searching…</div>
+
+      <div v-else-if="loadError" class="mt-6 rounded-md border border-danger/30 bg-danger/10 p-4 text-center text-danger" role="alert">
+        {{ loadError }}
+      </div>
 
       <div v-else-if="!rows.length" class="mt-6 rounded-md border border-dashed border-line-200 p-8 text-center text-ink-500">
         No unclaimed listings match. Try a different name, or

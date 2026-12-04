@@ -3,11 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import RatingStars from '@/components/ui/RatingStars.vue'
 import { getAdminReviews, getReviewEligibilities, getVendorReviews, moderateReview, respondToReview, submitReview } from '@/services/data'
+import { aiCheckReview } from '@/services/ai'
 
 const auth = useAuthStore()
 const role = computed(() => auth.role)
 const items = ref([])
 const loading = ref(true)
+const saving = ref(false)
 const error = ref('')
 const selectedEligibility = ref(null)
 const reviewForm = ref({ rating: 5, rating_service: 5, rating_value: 5, rating_quality: 5, rating_punctuality: 5, title: '', comment: '' })
@@ -32,13 +34,17 @@ async function load() {
 
 async function createReview() {
   if (!selectedEligibility.value) return
+  saving.value = true
+  error.value = ''
   try {
-    await submitReview(selectedEligibility.value.vendor_id, { booking_id: selectedEligibility.value.booking_id, ...reviewForm.value })
+    await submitReview(selectedEligibility.value.vendor.id, { booking_id: selectedEligibility.value.booking.id, ...reviewForm.value })
     selectedEligibility.value = null
     reviewForm.value = { rating: 5, rating_service: 5, rating_value: 5, rating_quality: 5, rating_punctuality: 5, title: '', comment: '' }
     await load()
   } catch (exception) {
     error.value = exception.response?.data?.message || 'The review could not be submitted.'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -69,6 +75,20 @@ async function moderate(review, published) {
   }
 }
 
+// Fake-review risk (AI_FEATURES.md #6): rules always, Claude on request.
+const checks = ref({})
+const riskStyle = (level) => level === 'high'
+  ? 'bg-danger/10 text-danger'
+  : level === 'medium' ? 'bg-secondary-500/15 text-ink-700' : 'bg-success/15 text-success'
+async function runCheck(review) {
+  checks.value[review.id] = { loading: true }
+  try {
+    checks.value[review.id] = await aiCheckReview(review.id)
+  } catch (exception) {
+    checks.value[review.id] = null
+    error.value = exception.response?.data?.message || 'The AI check failed.'
+  }
+}
 onMounted(load)
 </script>
 
@@ -102,13 +122,13 @@ onMounted(load)
         </div>
         <input v-model="reviewForm.title" required maxlength="150" class="mt-3 block w-full rounded-sm border border-line-200 px-3 py-2.5 text-sm" placeholder="Review title">
         <textarea v-model="reviewForm.comment" required maxlength="2000" rows="4" class="mt-3 block w-full rounded-sm border border-line-200 px-3 py-2.5 text-sm" placeholder="Describe your experience." />
-        <button class="mt-3 rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white">Publish verified review</button>
+        <button class="mt-3 rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="saving">{{ saving ? 'Publishing…' : 'Publish verified review' }}</button>
       </form>
     </template>
 
     <template v-else>
       <div v-for="review in items" :key="review.id" class="rounded-md border border-line-200 bg-surface-100 p-5">
-        <div class="flex flex-wrap items-start justify-between gap-3"><div><strong class="text-ink-900">{{ review.user?.name }}</strong><p class="mt-1 text-xs text-ink-500">{{ review.vendor?.business_name }} · {{ review.booking?.reference }} · {{ date(review.created_at) }}</p></div><div class="flex items-center gap-3"><RatingStars :value="review.rating" size="sm" /><span class="rounded-pill px-2.5 py-1 text-[10px] font-bold uppercase" :class="review.is_published ? 'bg-success/15 text-success' : 'bg-danger/10 text-danger'">{{ review.is_published ? 'Published' : 'Hidden' }}</span></div></div>
+        <div class="flex flex-wrap items-start justify-between gap-3"><div><strong class="text-ink-900">{{ review.author || review.name || 'Customer' }}</strong><p class="mt-1 text-xs text-ink-500">{{ review.vendor?.business_name }} · {{ review.booking?.reference }} · {{ date(review.created_at) }}</p></div><div class="flex items-center gap-3"><RatingStars :value="review.rating" size="sm" /><span class="rounded-pill px-2.5 py-1 text-[10px] font-bold uppercase" :class="review.is_published ? 'bg-success/15 text-success' : 'bg-danger/10 text-danger'">{{ review.is_published ? 'Published' : 'Hidden' }}</span></div></div>
         <p class="mt-3 font-semibold text-primary-700">{{ review.title }}</p><p class="mt-1 text-sm leading-6 text-ink-600">{{ review.comment }}</p>
         <div v-if="review.response" class="mt-3 rounded-sm bg-primary-050 p-3 text-sm text-ink-700"><strong>Vendor response:</strong> {{ review.response }}</div>
 
@@ -117,6 +137,17 @@ onMounted(load)
           <button class="rounded-sm bg-primary-700 px-4 text-sm font-semibold text-white disabled:opacity-50" :disabled="!responses[review.id]?.trim()" @click="respond(review)">Respond</button>
         </div>
 
+        <div v-if="role === 'admin' && review.risk" class="mt-3 rounded-sm border border-line-200 bg-surface-50 p-3 text-[13px]">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-pill px-2.5 py-0.5 text-[11px] font-bold uppercase" :class="riskStyle(review.risk.level)">Fake-review risk {{ review.risk.score }}</span>
+            <span class="text-ink-500">{{ review.risk.reasons.join(' · ') || 'No warning signs' }}</span>
+            <button class="ms-auto text-[12px] font-semibold text-primary-700 disabled:opacity-50" :disabled="checks[review.id]?.loading" @click="runCheck(review)">{{ checks[review.id]?.loading ? 'Checking…' : '✦ AI second opinion' }}</button>
+          </div>
+          <p v-if="checks[review.id] && !checks[review.id].loading && checks[review.id].assessment" class="mt-2 text-ink-700">
+            <strong>{{ checks[review.id].assessment.verdict.replace('_', ' ') }}</strong> ({{ checks[review.id].assessment.risk }}/100): {{ checks[review.id].assessment.reasons.join('; ') }}
+          </p>
+          <p v-else-if="checks[review.id] && !checks[review.id].loading" class="mt-2 text-ink-500">AI is off; only the rule score is available.</p>
+        </div>
         <div v-if="role === 'admin'" class="mt-4 flex flex-wrap gap-2">
           <template v-if="review.is_published"><input v-model="moderationReasons[review.id]" maxlength="500" class="min-w-64 flex-1 rounded-sm border border-line-200 px-3 py-2 text-sm" placeholder="Reason required to hide"><button class="rounded-sm border border-danger px-4 text-sm font-semibold text-danger" @click="moderate(review, false)">Hide review</button></template>
           <button v-else class="rounded-sm bg-primary-700 px-4 py-2 text-sm font-semibold text-white" @click="moderate(review, true)">Republish</button>

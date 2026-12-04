@@ -6,17 +6,26 @@ import { createSupportTicket, getSupportTicket, getSupportTickets, replySupportT
 
 const route = useRoute()
 const auth = useAuthStore()
-const isStaff = computed(() => auth.role === 'admin')
+const isStaff = computed(() => auth.hasCapabilities('support.manage'))
 const tickets = ref([])
 const selected = ref(null)
 const comments = ref([])
 const loading = ref(true)
+const loadingTicket = ref(false)
+const loadingMoreTickets = ref(false)
+const loadingMoreComments = ref(false)
 const error = ref('')
 const creating = ref(false)
+const creatingTicket = ref(false)
+const replying = ref(false)
+const updating = ref(false)
 const reply = ref('')
 const internal = ref(false)
 const form = ref({ category: 'booking', subject: '', body: '' })
 const filters = ref({ status: '', priority: '' })
+const ticketNextPage = ref(null)
+const commentNextCursor = ref(null)
+let ticketRequestVersion = 0
 
 const statuses = ['open', 'pending_customer', 'pending_staff', 'resolved', 'closed']
 const priorities = ['low', 'normal', 'high', 'urgent']
@@ -30,69 +39,131 @@ function date(value) {
   return value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : ''
 }
 
-async function loadTickets(selectFirst = true) {
+function errorMessage(exception, fallback) {
+  const validation = Object.values(exception.response?.data?.errors || {}).flat().find(Boolean)
+  if (validation) return validation
+  if (exception.response?.status === 429) return 'Too many support requests. Please wait a moment and retry.'
+  if (!exception.response) return 'Farahna could not be reached. Check your connection and try again.'
+  return exception.response?.data?.message || fallback
+}
+
+function mergeById(items) {
+  return [...new Map(items.map((item) => [item.id, item])).values()]
+}
+
+async function loadTickets({ selectFirst = true, append = false } = {}) {
+  if (append && !ticketNextPage.value) return
+  const requestVersion = ++ticketRequestVersion
+  if (append) loadingMoreTickets.value = true
+  else loading.value = true
+
   try {
-    const response = await getSupportTickets(Object.fromEntries(Object.entries(filters.value).filter(([, value]) => value)))
-    tickets.value = response.data || []
+    const params = Object.fromEntries(Object.entries(filters.value).filter(([, value]) => value))
+    if (append) params.page = ticketNextPage.value
+    const response = await getSupportTickets(params)
+    if (requestVersion !== ticketRequestVersion) return
+
+    tickets.value = append ? mergeById([...tickets.value, ...(response.data || [])]) : (response.data || [])
+    ticketNextPage.value = response.current_page < response.last_page ? response.current_page + 1 : null
+    error.value = ''
     if (selectFirst) {
       const requested = Number(route.query.ticket)
       const target = tickets.value.find((ticket) => ticket.id === requested) || tickets.value[0]
       if (target) await openTicket(target)
-      else selected.value = null
+      else {
+        selected.value = null
+        comments.value = []
+        commentNextCursor.value = null
+      }
     }
-  } catch {
-    error.value = 'Support tickets could not be loaded.'
+  } catch (exception) {
+    error.value = errorMessage(exception, 'Support tickets could not be loaded.')
   } finally {
-    loading.value = false
+    if (append) loadingMoreTickets.value = false
+    else loading.value = false
   }
 }
 
-async function openTicket(ticket) {
+async function openTicket(ticket, { append = false } = {}) {
+  if (append && !commentNextCursor.value) return
+  const ticketId = ticket.id
+  const requestVersion = ++ticketRequestVersion
+  if (append) loadingMoreComments.value = true
+  else loadingTicket.value = true
   error.value = ''
+
   try {
-    const response = await getSupportTicket(ticket.id)
+    const response = await getSupportTicket(ticketId, append ? commentNextCursor.value : null)
+    if (requestVersion !== ticketRequestVersion) return
+
     selected.value = response.data
-    comments.value = response.comments || []
-  } catch {
-    error.value = 'This ticket could not be opened.'
+    comments.value = append
+      ? mergeById([...comments.value, ...(response.comments || [])]).sort((left, right) => left.id - right.id)
+      : (response.comments || [])
+    commentNextCursor.value = response.comments_next_cursor || null
+  } catch (exception) {
+    error.value = errorMessage(exception, 'This ticket could not be opened.')
+  } finally {
+    if (append) loadingMoreComments.value = false
+    else loadingTicket.value = false
   }
+}
+
+async function loadMoreTickets() {
+  await loadTickets({ selectFirst: false, append: true })
+}
+
+async function loadMoreCommentsPage() {
+  if (selected.value) await openTicket(selected.value, { append: true })
 }
 
 async function createTicket() {
-  if (!form.value.subject.trim() || !form.value.body.trim()) return
+  if (!form.value.subject.trim() || !form.value.body.trim() || creatingTicket.value) return
+  creatingTicket.value = true
+  error.value = ''
   try {
     const ticket = await createSupportTicket(form.value)
     creating.value = false
     form.value = { category: 'booking', subject: '', body: '' }
-    await loadTickets(false)
+    await loadTickets({ selectFirst: false })
     await openTicket(ticket)
-  } catch {
-    error.value = 'The ticket could not be created. Check the details and retry.'
+  } catch (exception) {
+    error.value = errorMessage(exception, 'The ticket could not be created. Check the details and retry.')
+  } finally {
+    creatingTicket.value = false
   }
 }
 
 async function sendReply() {
   const body = reply.value.trim()
-  if (!body || !selected.value) return
+  if (!body || !selected.value || replying.value) return
+  replying.value = true
+  error.value = ''
   try {
     const comment = await replySupportTicket(selected.value.id, { body, internal: isStaff.value && internal.value })
-    comments.value.push(comment)
+    comments.value = mergeById([...comments.value, comment]).sort((left, right) => left.id - right.id)
     reply.value = ''
     internal.value = false
     if (!comment.internal) selected.value.status = isStaff.value ? 'pending_customer' : 'pending_staff'
-    await loadTickets(false)
-  } catch {
-    error.value = 'The reply could not be sent.'
+    await loadTickets({ selectFirst: false })
+  } catch (exception) {
+    error.value = errorMessage(exception, 'The reply could not be sent.')
+  } finally {
+    replying.value = false
   }
 }
 
 async function update(field, value) {
-  if (!selected.value) return
+  if (!selected.value || updating.value) return
+  updating.value = true
+  error.value = ''
   try {
     selected.value = await updateSupportTicket(selected.value.id, { [field]: value })
-    await loadTickets(false)
-  } catch {
-    error.value = 'The ticket update was rejected.'
+    await loadTickets({ selectFirst: false })
+  } catch (exception) {
+    error.value = errorMessage(exception, 'The ticket update was rejected.')
+  } finally {
+    updating.value = false
   }
 }
 
@@ -119,10 +190,10 @@ onMounted(() => loadTickets())
       <label class="text-sm font-medium text-ink-700 sm:col-span-2">Details
         <textarea v-model="form.body" maxlength="10000" rows="4" required class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal" placeholder="Include the relevant booking reference and what happened." />
       </label>
-      <button class="w-fit rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white">Submit ticket</button>
+      <button class="w-fit rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="creatingTicket">{{ creatingTicket ? 'Submitting…' : 'Submit ticket' }}</button>
     </form>
 
-    <p v-if="error" class="rounded-sm bg-danger/10 px-4 py-3 text-sm font-medium text-danger">{{ error }}</p>
+    <p v-if="error" class="rounded-sm bg-danger/10 px-4 py-3 text-sm font-medium text-danger" role="alert">{{ error }}</p>
 
     <div class="overflow-hidden rounded-md border border-line-200 bg-surface-100">
       <div v-if="isStaff" class="flex gap-3 border-b border-line-200 p-3">
@@ -138,6 +209,9 @@ onMounted(() => loadTickets())
             <span class="mt-1 block text-xs text-ink-500">{{ ticket.reference }} · {{ label(ticket.status) }}</span>
             <span v-if="isStaff" class="mt-1 block truncate text-xs text-ink-500">{{ ticket.requester?.name }}</span>
           </button>
+          <button v-if="ticketNextPage" type="button" class="block w-full border-b border-line-200 px-4 py-3 text-sm font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreTickets" @click="loadMoreTickets">
+            {{ loadingMoreTickets ? 'Loading…' : 'Load more tickets' }}
+          </button>
         </aside>
 
         <article v-if="selected" class="flex min-w-0 flex-col">
@@ -145,24 +219,28 @@ onMounted(() => loadTickets())
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div><h3 class="font-semibold text-ink-900">{{ selected.subject }}</h3><p class="mt-1 text-xs text-ink-500">{{ selected.reference }} · {{ label(selected.category) }}<span v-if="selected.booking"> · {{ selected.booking.reference }}</span></p></div>
               <div v-if="isStaff" class="flex gap-2">
-                <select :value="selected.priority" class="rounded-sm border border-line-200 px-2 py-1.5 text-xs capitalize" @change="update('priority', $event.target.value)"><option v-for="priority in priorities" :key="priority">{{ priority }}</option></select>
-                <select :value="selected.status" class="rounded-sm border border-line-200 px-2 py-1.5 text-xs capitalize" @change="update('status', $event.target.value)"><option v-for="status in statuses" :key="status" :value="status">{{ label(status) }}</option></select>
+                <select :value="selected.priority" class="rounded-sm border border-line-200 px-2 py-1.5 text-xs capitalize disabled:opacity-50" :disabled="updating" @change="update('priority', $event.target.value)"><option v-for="priority in priorities" :key="priority">{{ priority }}</option></select>
+                <select :value="selected.status" class="rounded-sm border border-line-200 px-2 py-1.5 text-xs capitalize disabled:opacity-50" :disabled="updating" @change="update('status', $event.target.value)"><option v-for="status in statuses" :key="status" :value="status">{{ label(status) }}</option></select>
               </div>
               <span v-else class="rounded-pill bg-primary-100 px-3 py-1 text-xs font-semibold capitalize text-primary-700">{{ label(selected.status) }}</span>
             </div>
           </header>
           <div class="flex-1 space-y-4 overflow-y-auto bg-surface-50 p-5">
+            <p v-if="loadingTicket" class="py-6 text-center text-sm text-ink-500">Loading ticket…</p>
             <div v-for="comment in comments" :key="comment.id" class="rounded-md border p-4" :class="comment.internal ? 'border-dashed border-warning bg-warning/10' : 'border-line-200 bg-surface-100'">
               <div class="flex justify-between gap-3 text-xs"><strong class="text-ink-700">{{ comment.author?.name }}</strong><span class="text-ink-500">{{ date(comment.created_at) }}</span></div>
               <p v-if="comment.internal" class="mt-1 text-[10px] font-bold uppercase text-warning">Internal note</p>
               <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink-700">{{ comment.body }}</p>
             </div>
+            <button v-if="commentNextCursor" type="button" class="mx-auto block rounded-sm border border-line-200 bg-surface-100 px-4 py-2 text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreComments" @click="loadMoreCommentsPage">
+              {{ loadingMoreComments ? 'Loading…' : 'Load more replies' }}
+            </button>
           </div>
           <form v-if="selected.status !== 'closed'" class="border-t border-line-200 p-4" @submit.prevent="sendReply">
             <textarea v-model="reply" rows="3" maxlength="10000" class="block w-full rounded-sm border border-line-200 px-3 py-2.5 text-sm" placeholder="Write a reply…" />
             <div class="mt-3 flex items-center justify-between gap-3">
               <label v-if="isStaff" class="flex items-center gap-2 text-xs font-medium text-ink-500"><input v-model="internal" type="checkbox"> Internal note</label><span v-else />
-              <button class="rounded-sm bg-primary-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="!reply.trim()">Send reply</button>
+              <button class="rounded-sm bg-primary-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="!reply.trim() || replying">{{ replying ? 'Sending…' : 'Send reply' }}</button>
             </div>
           </form>
         </article>

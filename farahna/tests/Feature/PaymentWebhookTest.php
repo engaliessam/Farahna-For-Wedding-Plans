@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\Conversation;
 use App\Models\FinancialLedgerTransaction;
 use App\Models\Inquiry;
 use App\Models\Package;
@@ -30,6 +31,7 @@ class PaymentWebhookTest extends TestCase
     public function test_valid_callback_settles_once_and_replay_is_idempotent(): void
     {
         [$booking, $payment] = $this->pendingPayment('paymob-order-success');
+        $this->assertSame(0, Conversation::where('booking_id', $booking->id)->count());
         $payload = $this->callbackPayload($payment, 'paymob-event-success');
         $hmac = $this->hmac($payload);
 
@@ -37,8 +39,17 @@ class PaymentWebhookTest extends TestCase
         $this->postJson('/api/v1/payments/webhook/paymob?hmac='.$hmac, ['obj' => $payload])->assertNoContent();
 
         $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertNotNull($payment->fresh()->paid_at);
         $this->assertSame('deposit_paid', $booking->fresh()->status);
+        $this->assertSame('partial', $booking->fresh()->payment_status);
+        $this->assertSame('protected', $booking->fresh()->protection_status);
+        $this->assertGreaterThan(0, (float) $booking->fresh()->amount_paid);
         $this->assertSame('converted', $booking->availabilityHold->fresh()->status);
+        $conversation = Conversation::where('booking_id', $booking->id)->firstOrFail();
+        $this->assertEqualsCanonicalizing(
+            [$booking->user_id, $booking->vendor->user_id],
+            $conversation->activeParticipants()->pluck('users.id')->all(),
+        );
         $this->assertSame(1, PaymentWebhookEvent::where('provider_event_id', 'paymob-event-success')->count());
         $this->assertSame(1, FinancialLedgerTransaction::where('payment_id', $payment->id)->where('type', 'payment')->count());
     }
@@ -52,11 +63,8 @@ class PaymentWebhookTest extends TestCase
             ->assertBadRequest();
 
         $this->assertSame('pending', $payment->fresh()->status);
-        $this->assertDatabaseHas('payment_webhook_events', [
+        $this->assertDatabaseMissing('payment_webhook_events', [
             'provider_event_id' => 'paymob-event-invalid-signature',
-            'signature_valid' => false,
-            'status' => 'failed',
-            'failure_reason' => 'Invalid signature',
         ]);
     }
 
@@ -113,10 +121,14 @@ class PaymentWebhookTest extends TestCase
         $workflow = app(QuoteWorkflow::class);
         $version = $workflow->createVersion($inquiry, $vendorOwner, [
             'package_id' => $package->id, 'event_date' => $eventDate, 'time_slot' => 'evening',
+            'starts_at' => '18:00', 'ends_at' => '20:00',
             'guest_count' => 120, 'total_amount' => 100000, 'deposit_amount' => 20000,
             'currency' => 'EGP', 'valid_until' => now()->addDays(2),
         ]);
         $booking = $workflow->accept($version, $customer);
+        $this->assertSame('18:00:00', $version->starts_at);
+        $this->assertSame('20:00:00', $booking->ends_at);
+        $this->assertSame('18:00:00', $booking->availabilityHold->starts_at);
         $payment = Payment::create([
             'booking_id' => $booking->id, 'user_id' => $customer->id, 'amount' => 20000,
             'amount_minor' => 2000000, 'currency' => 'EGP', 'type' => 'deposit',

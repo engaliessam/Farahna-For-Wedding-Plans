@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\NotificationPreferences;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -12,7 +13,13 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
-    protected $fillable = ['name', 'email', 'phone', 'password', 'role', 'locale', 'avatar_url', 'status', 'auth_version', 'capabilities'];
+    protected $fillable = ['name', 'email', 'phone', 'password', 'role', 'locale', 'avatar_url', 'status', 'auth_version', 'capabilities', 'notification_preferences'];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'auth_version',
+    ];
 
     protected function casts(): array
     {
@@ -22,7 +29,23 @@ class User extends Authenticatable
             'password' => 'hashed',
             'auth_version' => 'integer',
             'capabilities' => 'array',
+            'notification_preferences' => 'array',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (User $user): void {
+            if ($user->notification_preferences === null) {
+                $user->notification_preferences = app(NotificationPreferences::class)->defaults();
+            }
+        });
+    }
+
+    /** @return array{email: bool, whatsapp: bool, sms: bool} */
+    public function resolvedNotificationPreferences(): array
+    {
+        return app(NotificationPreferences::class)->for($this);
     }
 
     public function vendors()
@@ -53,5 +76,10 @@ class User extends Authenticatable
     public function hasCapability(string $capability): bool
     {
         return $this->role === 'admin' || in_array($capability, $this->capabilities ?? [], true);
+    }
+
+    public function hasVerifiedIdentity(): bool
+    {
+        return $this->email_verified_at !== null || $this->phone_verified_at !== null;
     }
 }

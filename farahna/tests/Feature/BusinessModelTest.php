@@ -13,6 +13,7 @@ use App\Services\MarketplaceBilling;
 use App\Services\PaymentService;
 use Database\Seeders\BusinessModelSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -44,6 +45,16 @@ class BusinessModelTest extends TestCase
             ->assertJsonPath('data.0.commission_rate', '10.00')
             ->assertJsonPath('data.1.commission_rate', '7.00')
             ->assertJsonPath('data.2.commission_rate', '5.00');
+    }
+
+    public function test_business_model_seeder_is_safe_to_run_repeatedly(): void
+    {
+        $this->seed(BusinessModelSeeder::class);
+
+        $this->assertSame(1, User::where('email', 'admin@farahna.test')->count());
+        $this->assertSame(1, User::where('email', 'couple@farahna.test')->count());
+        $this->assertSame(1, Vendor::where('slug', 'nile-garden-mansoura')->count());
+        $this->assertNotNull(User::where('email', 'couple@farahna.test')->firstOrFail()->phone_verified_at);
     }
 
     public function test_paid_plan_starts_as_a_bounded_trial_and_updates_commission(): void
@@ -90,19 +101,55 @@ class BusinessModelTest extends TestCase
         $this->getJson('/api/v1/vendors/'.$vendor->slug)->assertOk()
             ->assertJsonMissingPath('data.phone')->assertJsonMissingPath('data.whatsapp');
 
-        $unengaged = User::create(['name' => 'No Quote', 'email' => 'noquote@farahna.test', 'role' => 'customer', 'status' => 'active']);
+        $unengaged = User::create([
+            'name' => 'No Quote', 'email' => 'noquote@farahna.test', 'role' => 'customer', 'status' => 'active',
+        ]);
+        $unengaged->forceFill(['email_verified_at' => now()])->save();
         $this->actingAs($unengaged)->getJson("/api/v1/vendors/{$vendor->id}/contact")->assertUnprocessable();
 
         $couple = User::where('email', 'couple@farahna.test')->firstOrFail();
         $this->actingAs($couple)->getJson("/api/v1/vendors/{$vendor->id}/contact")
-            ->assertOk()->assertJsonPath('data.phone', '+201000000012');
+            ->assertOk()
+            ->assertJsonPath('data.channel', 'phone')
+            ->assertJsonPath('data.phone', '+201099990004')
+            ->assertJsonMissingPath('data.whatsapp')
+            ->assertJsonMissingPath('data.email');
         $this->assertDatabaseCount('contact_reveals', 1);
+        $this->assertDatabaseHas('audit_events', [
+            'actor_id' => $couple->id,
+            'action' => 'vendor.contact_revealed',
+            'subject_id' => $vendor->id,
+        ]);
+    }
+
+    public function test_protected_contact_reveals_only_the_requested_channel(): void
+    {
+        $vendor = Vendor::where('slug', 'delta-lens-mansoura')->firstOrFail();
+        $vendor->update(['email' => 'bookings@delta-lens.test']);
+        $couple = User::where('email', 'couple@farahna.test')->firstOrFail();
+
+        $this->actingAs($couple)->getJson("/api/v1/vendors/{$vendor->id}/contact?channel=email")
+            ->assertOk()
+            ->assertJsonPath('data.channel', 'email')
+            ->assertJsonPath('data.email', 'bookings@delta-lens.test')
+            ->assertJsonMissingPath('data.phone')
+            ->assertJsonMissingPath('data.whatsapp');
+        $this->assertDatabaseHas('contact_reveals', [
+            'vendor_id' => $vendor->id,
+            'customer_id' => $couple->id,
+            'channel' => 'email',
+        ]);
+        $metadata = json_decode((string) DB::table('audit_events')->where('action', 'vendor.contact_revealed')->value('metadata'), true);
+        $this->assertSame('email', $metadata['channel']);
     }
 
     public function test_dispute_is_party_scoped_and_duplicate_open_disputes_are_rejected(): void
     {
         $booking = Booking::where('reference', 'BKG-SEED-GROWTH')->firstOrFail();
-        $outsider = User::create(['name' => 'Outsider', 'email' => 'outsider@farahna.test', 'role' => 'customer', 'status' => 'active']);
+        $outsider = User::create([
+            'name' => 'Outsider', 'email' => 'outsider@farahna.test', 'role' => 'customer', 'status' => 'active',
+        ]);
+        $outsider->forceFill(['email_verified_at' => now()])->save();
         $payload = ['reason' => 'service_scope', 'description' => 'The written package scope does not match the confirmed agreement.'];
 
         $this->actingAs($outsider)->postJson("/api/v1/bookings/{$booking->id}/disputes", $payload)->assertNotFound();
@@ -120,6 +167,12 @@ class BusinessModelTest extends TestCase
         $this->actingAs($vendorOwner)->postJson("/api/v1/admin/bookings/{$booking->id}/release-payout")->assertForbidden();
 
         $admin = User::where('email', 'admin@farahna.test')->firstOrFail();
+        $this->actingAs($admin)->postJson("/api/v1/admin/bookings/{$booking->id}/release-payout")
+            ->assertConflict();
+        $booking->forceFill([
+            'event_date' => today()->subDays(4),
+            'payout_available_at' => now()->subMinute(),
+        ])->saveQuietly();
         $this->actingAs($admin)->postJson("/api/v1/admin/bookings/{$booking->id}/release-payout")
             ->assertOk()->assertJsonPath('data.protection_status', 'released');
         $this->assertSame(0.0, (float) $booking->fresh()->vendor_payout_amount);

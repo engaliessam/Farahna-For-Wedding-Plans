@@ -8,6 +8,7 @@ use App\Models\FinancialLedgerEntry;
 use App\Models\FinancialLedgerTransaction;
 use App\Models\Payment;
 use App\Models\PaymentRefund;
+use App\Models\SubscriptionPlan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -16,11 +17,19 @@ class MarketplaceBilling
 {
     public function commissionRateFor(Booking $booking): float
     {
+        $agreement = $booking->vendor->commissionAgreement;
+        if ($agreement && ! $agreement->billing_active) {
+            return 0.0;
+        }
         $subscription = $booking->vendor->activeSubscription()->with('plan')->first();
 
-        return (float) ($subscription?->commission_rate_snapshot
-            ?? $booking->vendor->commissionAgreement?->commission_rate
-            ?? 10);
+        if ($subscription) {
+            return (float) $subscription->commission_rate_snapshot;
+        }
+
+        // A stale agreement must never preserve a paid-plan rate after the
+        // subscription period ends but before the expiry scheduler runs.
+        return (float) (SubscriptionPlan::query()->where('code', 'starter')->value('commission_rate') ?? 10);
     }
 
     public function protect(Booking $booking): void
@@ -37,26 +46,36 @@ class MarketplaceBilling
             $refunded = (float) PaymentRefund::whereHas('payment', fn ($query) => $query->where('booking_id', $booking->id))
                 ->where('status', 'succeeded')->sum('amount_minor') / 100;
             $vendorPayable = $this->accountBalance($booking->id, 'vendor_payable');
+            $earnedPlatformFee = max(0, $this->accountBalance($booking->id, 'platform_revenue'));
+            $protectionStatus = match (true) {
+                $refunded >= $paid && $paid > 0 => 'refunded',
+                $booking->protection_status === 'disputed' => 'disputed',
+                $booking->protection_status === 'released' => 'released',
+                default => 'protected',
+            };
 
             $booking->forceFill([
                 'commission_rate' => $rate,
                 'commission_amount' => $fee,
-                'platform_fee_amount' => min($fee, $this->accountBalance($booking->id, 'platform_revenue')),
+                'platform_fee_amount' => min($fee, $earnedPlatformFee),
                 'amount_paid' => $paid,
                 'amount_refunded' => $refunded,
                 'vendor_payout_amount' => max(0, $vendorPayable),
-                'protection_status' => $refunded >= $paid && $paid > 0 ? 'refunded' : 'protected',
-                'payout_available_at' => $booking->event_date?->copy()->addDay(),
+                'protection_status' => $protectionStatus,
+                'payout_available_at' => $booking->event_date?->copy()->endOfDay()->addDays(
+                    (int) config('marketplace.cancellation_policy.payout_delay_days_after_event', 3)
+                ),
             ])->saveQuietly();
 
+            $billableCommission = min($fee, $earnedPlatformFee);
             CommissionRecord::updateOrCreate(['booking_id' => $booking->id], [
                 'vendor_id' => $booking->vendor_id,
                 'booking_amount' => $booking->total_amount,
                 'commission_rate' => $rate,
-                'commission_amount' => $fee,
-                'is_billable' => $paid > 0,
+                'commission_amount' => $billableCommission,
+                'is_billable' => $billableCommission > 0,
                 'roi_applied' => false,
-                'status' => $paid > 0 ? 'billable' : 'pending',
+                'status' => $billableCommission > 0 ? 'billable' : ($paid > 0 ? 'waived' : 'pending'),
                 'billing_month' => now()->format('Y-m'),
             ]);
         }, 3);
@@ -65,8 +84,15 @@ class MarketplaceBilling
     public function recordRefund(PaymentRefund $refund): void
     {
         DB::transaction(function () use ($refund) {
-            $refund = PaymentRefund::query()->with('payment.booking')->lockForUpdate()->findOrFail($refund->id);
-            $booking = Booking::query()->lockForUpdate()->findOrFail($refund->payment->booking_id);
+            $bookingId = PaymentRefund::query()
+                ->join('payments', 'payments.id', '=', 'payment_refunds.payment_id')
+                ->where('payment_refunds.id', $refund->id)
+                ->value('payments.booking_id');
+            $booking = Booking::query()->lockForUpdate()->findOrFail($bookingId);
+            $refund = PaymentRefund::query()->with('payment')->lockForUpdate()->findOrFail($refund->id);
+            if ($refund->status !== 'succeeded') {
+                throw new \LogicException('Only a succeeded provider refund can be posted to the ledger.');
+            }
             $amount = round($refund->amount_minor / 100, 2);
             $vendorBalance = max(0, $this->accountBalance($booking->id, 'vendor_payable'));
             $revenueBalance = max(0, $this->accountBalance($booking->id, 'platform_revenue'));
@@ -102,6 +128,16 @@ class MarketplaceBilling
         DB::transaction(function () use ($booking) {
             $booking = Booking::query()->lockForUpdate()->findOrFail($booking->id);
             abort_unless($booking->status === 'completed' && $booking->protection_status !== 'disputed', 409, 'Only an undisputed completed booking can be paid out.');
+            abort_unless(
+                $booking->payout_available_at && $booking->payout_available_at->isPast(),
+                409,
+                'The protected payout is not available until the post-event dispute window closes.'
+            );
+            $pendingRefund = PaymentRefund::query()
+                ->whereHas('payment', fn ($query) => $query->where('booking_id', $booking->id))
+                ->whereIn('status', ['pending', 'processing'])
+                ->exists();
+            abort_if($pendingRefund, 409, 'A payout cannot be released while a refund is pending.');
             $amount = max(0, $this->accountBalance($booking->id, 'vendor_payable'));
             if ($amount <= 0) {
                 throw ValidationException::withMessages(['payout' => ['There is no vendor balance available for payout.']]);

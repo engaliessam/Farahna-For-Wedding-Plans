@@ -2,6 +2,8 @@
 
 Farahna is an Arabic/English wedding-services marketplace focused on Mansoura. The repository contains a Laravel API, a Vue SPA, product specifications, seed data, and launch-planning material.
 
+New to web development or Laravel? Start with [`BEGINNER_ARCHITECTURE_GUIDE.md`](BEGINNER_ARCHITECTURE_GUIDE.md), which explains the project classification, web/database fundamentals, every major workflow, and the security model.
+
 ## Repository layout
 
 - `farahna/` — Laravel 13 API, migrations, seeders, and PHPUnit tests.
@@ -16,7 +18,7 @@ The legacy root-level Composer scaffold is intentionally excluded. `farahna/` is
 - PHP 8.3+
 - Composer 2
 - Node.js 20+
-- MySQL 8.4 for production; SQLite is used by the automated test suite
+- PostgreSQL 17 for the Docker/production-parity path; SQLite is used by the automated test suite
 - Redis and S3-compatible storage for the intended production configuration
 
 ## Backend setup
@@ -30,7 +32,7 @@ php artisan migrate --seed
 php artisan serve
 ```
 
-Configure MySQL, Redis, object storage, mail/OTP delivery, and Paymob in `farahna/.env`. Blank Paymob credentials enable the local test-payment adapter; it must never be used as evidence of a production payment integration.
+Configure PostgreSQL, Redis, storage, mail/OTP delivery, and Paymob in `farahna/.env`. Blank Paymob credentials enable the local test-payment adapter; it must never be used as evidence of a production payment integration.
 
 Run the backend checks with:
 
@@ -76,6 +78,6 @@ npm run build
 
 ## Remaining launch work
 
-Production deployment still requires CI/CD, production-like MySQL concurrency tests, Paymob sandbox exercises, realtime broadcasting, upload malware scanning, monitoring, backup/restore drills, accessibility/RTL testing, and final Egyptian legal/accounting decisions.
+Production deployment still requires CI/CD, production-like PostgreSQL concurrency tests, Paymob sandbox exercises, realtime broadcasting, upload malware scanning, monitoring, backup/restore drills, accessibility/RTL testing, and final Egyptian legal/accounting decisions.
 
 Never commit `.env` files, SQLite databases, dependency directories, generated builds, or provider credentials.

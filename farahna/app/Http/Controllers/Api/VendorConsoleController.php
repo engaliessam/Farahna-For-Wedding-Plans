@@ -3,12 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\VendorResource;
+use App\Http\Resources\OwnerVendorResource;
+use App\Http\Resources\VendorInquiryResource;
 use App\Models\Area;
 use App\Models\CommissionRecord;
+use App\Models\Event;
+use App\Models\FinancialLedgerTransaction;
 use App\Models\Vendor;
+use App\Services\IdentityNormalizer;
 use App\Services\OtpSender;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Vendor self-service console (Deliverable 3 §9). All actions are scoped to the
@@ -18,7 +23,7 @@ class VendorConsoleController extends Controller
 {
     private function vendor(Request $request): Vendor
     {
-        return Vendor::where('user_id', $request->user()->id)->firstOrFail();
+        return Vendor::where('user_id', $request->user()->id)->where('status', 'active')->firstOrFail();
     }
 
     public function overview(Request $request)
@@ -27,13 +32,17 @@ class VendorConsoleController extends Controller
         $ca = $v->commissionAgreement;
         $subscription = $v->activeSubscription;
         $inq30 = $v->inquiries()->where('created_at', '>=', now()->subDays(30))->count();
+        $converted30 = $v->inquiries()->where('created_at', '>=', now()->subDays(30))->where('status', 'converted')->count();
+        $views30 = Event::where('vendor_id', $v->id)->where('name', 'vendor_view')->where('created_at', '>=', now()->subDays(30))->count();
 
         return response()->json(['data' => [
             'name' => $v->business_name,
+            'slug' => $v->slug,
+            'profile' => (new OwnerVendorResource($v->loadMissing('category', 'area')))->resolve($request),
             'kpis' => [
-                ['label' => 'Profile views (30d)', 'value' => '1,840', 'delta' => '+12%'], // TODO: real analytics
+                ['label' => 'Profile views (30d)', 'value' => number_format($views30)],
                 ['label' => 'Inquiries (30d)', 'value' => (string) $inq30],
-                ['label' => 'Conversion', 'value' => '22%'],
+                ['label' => 'Conversion', 'value' => $inq30 ? round($converted30 * 100 / $inq30, 1).'%' : '0%'],
                 ['label' => 'Rating', 'value' => (string) $v->avg_rating, 'sub' => $v->reviews_count.' reviews'],
             ],
             'roi' => [
@@ -53,7 +62,8 @@ class VendorConsoleController extends Controller
             'protected_finance' => [
                 'protected_gmv' => (float) $v->bookings()->where('protection_status', 'protected')->sum('total_amount'),
                 'pending_payout' => (float) $v->bookings()->where('protection_status', 'protected')->sum('vendor_payout_amount'),
-                'released_payout' => (float) $v->bookings()->where('protection_status', 'released')->sum('vendor_payout_amount'),
+                'released_payout' => (float) FinancialLedgerTransaction::whereHas('booking', fn ($booking) => $booking->where('vendor_id', $v->id))
+                    ->where('type', 'payout')->sum('amount'),
             ],
             'commission' => CommissionRecord::where('vendor_id', $v->id)->with('booking:id,reference')->latest()->take(50)->get()
                 ->map(fn ($record) => [
@@ -77,42 +87,53 @@ class VendorConsoleController extends Controller
         ]]);
     }
 
-    public function updateProfile(Request $request)
+    public function updateProfile(Request $request, IdentityNormalizer $normalizer)
     {
         $v = $this->vendor($request);
         $data = $request->validate([
             'business_name' => ['sometimes', 'string', 'max:180'],
             'tagline' => ['nullable', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:5000'],
             'phone' => ['nullable', 'string', 'max:20'],
             'whatsapp' => ['nullable', 'string', 'max:20'],
             'instagram' => ['nullable', 'string', 'max:120'],
             'area_id' => ['sometimes', 'integer', 'exists:areas,id'],
         ]);
+        foreach (['phone', 'whatsapp'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = $normalizer->phone($data[$field]);
+            }
+        }
         if (isset($data['area_id'])) {
             abort_unless(Area::whereKey($data['area_id'])
-                ->whereHas('city', fn ($city) => $city->where('slug', config('marketplace.launch_city_slug')))->exists(), 422, 'Farahna currently serves Mansoura only.');
+                ->where('is_active', true)
+                ->whereHas('city', fn ($city) => $city
+                    ->where('slug', config('marketplace.launch_city_slug'))
+                    ->where('is_active', true)
+                    ->whereHas('governorate', fn ($governorate) => $governorate->where('is_active', true)))
+                ->exists(), 422, 'Farahna currently serves the active Mansoura market only.');
         }
         $v->update($data);
 
-        return new VendorResource($v->fresh()->load('category', 'area'));
+        return new OwnerVendorResource($v->fresh()->load('category', 'area'));
     }
 
     public function inquiries(Request $request)
     {
         $v = $this->vendor($request);
 
-        return $v->inquiries()->with('user:id,name')
+        return VendorInquiryResource::collection($v->inquiries()->with(['user:id,name', 'package:id,name'])
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
-            ->latest()->paginate(20);
+            ->latest()->paginate(20));
     }
 
     /** GET /vendor/claimable — unclaimed leads (e.g. Google-Places seeded) a vendor can claim. */
     public function claimable(Request $request)
     {
+        $filters = $request->validate(['q' => ['sometimes', 'string', 'max:120']]);
         $rows = Vendor::whereNull('user_id')->whereNull('claimed_at')
             ->whereHas('area.city', fn ($city) => $city->where('slug', config('marketplace.launch_city_slug')))
-            ->when($request->query('q'), fn ($query, $q) => $query->where('business_name', 'like', "%{$q}%"))
+            ->when($filters['q'] ?? null, fn ($query, $q) => $query->where('business_name', 'like', "%{$q}%"))
             ->with('category:id,name_en', 'area:id,name_en')
             ->latest()->limit(20)->get()
             ->map(fn ($v) => [
@@ -131,11 +152,12 @@ class VendorConsoleController extends Controller
     public function claimRequestOtp(Request $request, Vendor $vendor, OtpSender $otp)
     {
         abort_if($vendor->user_id !== null || $vendor->claimed_at !== null, 409, 'This profile has already been claimed.');
+        abort_if(Vendor::where('user_id', $request->user()->id)->exists(), 409, 'This account already owns a vendor profile.');
 
         $phone = $vendor->whatsapp ?: $vendor->phone;
         abort_unless($phone, 422, 'This listing has no phone on file — contact support to claim it.');
 
-        $meta = $otp->send($phone, 'sms');
+        $meta = $otp->sendVendorClaim($phone, 'sms');
         $digits = preg_replace('/\D/', '', $phone);
         $masked = strlen($digits) > 4 ? str_repeat('•', strlen($digits) - 4).substr($digits, -4) : $digits;
 
@@ -148,16 +170,18 @@ class VendorConsoleController extends Controller
     /** POST /vendor/claim/{vendor} — take ownership ONLY after verifying the code sent to the listing's phone. */
     public function claim(Request $request, Vendor $vendor, OtpSender $otp)
     {
-        abort_if($vendor->user_id !== null || $vendor->claimed_at !== null, 409, 'This profile has already been claimed.');
         $data = $request->validate(['code' => ['required', 'string', 'size:6']]);
 
         $phone = $vendor->whatsapp ?: $vendor->phone;
-        abort_unless($phone && $otp->verify($phone, $data['code']), 422, 'Invalid or expired verification code.');
+        abort_unless($phone && $otp->verifyVendorClaim($phone, $data['code']), 422, 'Invalid or expired verification code.');
+        $vendor = DB::transaction(function () use ($request, $vendor) {
+            $vendor = Vendor::query()->lockForUpdate()->findOrFail($vendor->id);
+            abort_if($vendor->user_id !== null || $vendor->claimed_at !== null, 409, 'This profile has already been claimed.');
+            abort_if(Vendor::where('user_id', $request->user()->id)->whereKeyNot($vendor->id)->exists(), 409, 'This account already owns a vendor profile.');
+            $vendor->update(['user_id' => $request->user()->id, 'claimed_at' => now()]);
 
-        $vendor->update([
-            'user_id' => $request->user()->id,
-            'claimed_at' => now(),
-        ]);
+            return $vendor;
+        }, 3);
 
         return response()->json(['data' => [
             'id' => $vendor->id,
@@ -172,13 +196,17 @@ class VendorConsoleController extends Controller
         $v = $this->vendor($request);
         $inquiry = $v->inquiries()->findOrFail($inquiryId);
         $data = $request->validate([
-            'status' => ['required', 'in:contacted,quoted,accepted,declined,converted,closed'],
-            'quote_amount' => ['nullable', 'numeric', 'min:0'],
-            'note' => ['nullable', 'string', 'max:500'],
+            'status' => ['required', 'in:contacted,declined,closed'],
         ]);
+        $allowed = match ($inquiry->status) {
+            'new' => ['contacted', 'declined', 'closed'],
+            'contacted', 'quoted' => ['declined', 'closed'],
+            default => [],
+        };
+        abort_unless(in_array($data['status'], $allowed, true), 409, 'That inquiry transition is controlled by the quote and payment workflow.');
         $inquiry->update(['status' => $data['status']]);
 
-        return response()->json(['data' => $inquiry]);
+        return new VendorInquiryResource($inquiry->fresh()->load(['user:id,name', 'package:id,name']));
     }
 
     public function billing(Request $request)

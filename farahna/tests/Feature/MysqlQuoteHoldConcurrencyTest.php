@@ -20,7 +20,7 @@ class MysqlQuoteHoldConcurrencyTest extends TestCase
     protected function tearDown(): void
     {
         try {
-            if (DB::getDriverName() === 'mysql' && Schema::hasTable('vendors')) {
+            if (in_array(DB::getDriverName(), ['mysql', 'pgsql'], true) && Schema::hasTable('vendors')) {
                 $vendor = DB::table('vendors')->where('slug', 'mysql-race-venue')->first(['id', 'area_id', 'category_id']);
 
                 if ($vendor) {
@@ -54,8 +54,8 @@ class MysqlQuoteHoldConcurrencyTest extends TestCase
 
     public function test_two_processes_competing_for_one_slot_create_exactly_one_hold_and_booking(): void
     {
-        if (DB::getDriverName() !== 'mysql') {
-            $this->markTestSkipped('This race test requires MySQL row locks and runs in CI.');
+        if (! in_array(DB::getDriverName(), ['mysql', 'pgsql'], true)) {
+            $this->markTestSkipped('This race test requires PostgreSQL or MySQL row locks and runs in integration CI.');
         }
 
         [$vendorOwner, $firstCustomer, $secondCustomer, $vendor, $package] = $this->marketplaceFixture();

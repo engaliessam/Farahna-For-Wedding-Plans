@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\BookingDispute;
+use App\Models\DisputeEvidence;
 use App\Models\User;
 use Database\Seeders\BusinessModelSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class DisputeCenterTest extends TestCase
@@ -44,5 +47,40 @@ class DisputeCenterTest extends TestCase
 
         $this->assertSame('protected', $dispute->booking->fresh()->protection_status);
         $this->assertSame(1, $couple->notifications()->where('data->kind', 'dispute_resolved')->count());
+    }
+
+    public function test_evidence_is_reserved_under_the_case_lock_and_duplicate_bytes_are_rejected(): void
+    {
+        Storage::fake('local');
+        config()->set('filesystems.default', 'local');
+        $couple = User::where('email', 'couple@farahna.test')->firstOrFail();
+        $dispute = BookingDispute::where('reference', 'DSP-SEED-OPEN')->firstOrFail();
+
+        $this->actingAs($couple)->post('/api/v1/disputes/'.$dispute->id.'/evidence', [
+            'files' => [UploadedFile::fake()->createWithContent('scope.txt', 'signed scope evidence')],
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $this->actingAs($couple)->post('/api/v1/disputes/'.$dispute->id.'/evidence', [
+            'files' => [UploadedFile::fake()->createWithContent('duplicate.txt', 'signed scope evidence')],
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('files');
+
+        $this->assertSame(1, DisputeEvidence::where('booking_dispute_id', $dispute->id)->count());
+        Storage::disk('local')->assertExists($dispute->evidence()->firstOrFail()->storage_path);
+    }
+
+    public function test_closed_dispute_rejects_evidence_before_any_object_is_stored(): void
+    {
+        Storage::fake('local');
+        config()->set('filesystems.default', 'local');
+        $couple = User::where('email', 'couple@farahna.test')->firstOrFail();
+        $dispute = BookingDispute::where('reference', 'DSP-SEED-OPEN')->firstOrFail();
+        $dispute->update(['status' => 'resolved', 'resolution' => 'no_action', 'resolved_at' => now()]);
+
+        $this->actingAs($couple)->post('/api/v1/disputes/'.$dispute->id.'/evidence', [
+            'files' => [UploadedFile::fake()->createWithContent('late.txt', 'late evidence')],
+        ], ['Accept' => 'application/json'])->assertConflict();
+
+        $this->assertSame(0, DisputeEvidence::where('booking_dispute_id', $dispute->id)->count());
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 }

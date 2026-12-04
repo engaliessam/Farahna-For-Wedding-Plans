@@ -23,6 +23,7 @@ class SupportCenterTest extends TestCase
     {
         $couple = User::where('email', 'couple@farahna.test')->firstOrFail();
         $outsider = User::create(['name' => 'Other Customer', 'email' => 'other-support@farahna.test', 'role' => 'customer', 'status' => 'active']);
+        $outsider->forceFill(['email_verified_at' => now()])->save();
         $ticket = SupportTicket::where('reference', 'SUP-SEED-PAYMENT')->firstOrFail();
 
         $this->actingAs($couple)->getJson('/api/v1/support/tickets')->assertOk()->assertJsonPath('data.0.reference', 'SUP-SEED-PAYMENT');
@@ -51,8 +52,14 @@ class SupportCenterTest extends TestCase
         $this->actingAs($admin)->postJson('/api/v1/support/tickets/'.$ticket->id.'/comments', [
             'body' => 'Internal finance reconciliation note.', 'internal' => true,
         ])->assertCreated();
+        $this->actingAs($couple)->getJson('/api/v1/support/tickets')
+            ->assertOk()
+            ->assertJsonPath('data.0.comments_count', 2)
+            ->assertJsonMissing(['body' => 'Internal finance reconciliation note.']);
         $this->actingAs($couple)->getJson('/api/v1/support/tickets/'.$ticket->id)
-            ->assertOk()->assertJsonMissing(['body' => 'Internal finance reconciliation note.']);
+            ->assertOk()
+            ->assertJsonPath('data.comments_count', 2)
+            ->assertJsonMissing(['body' => 'Internal finance reconciliation note.']);
 
         $this->actingAs($couple)->postJson('/api/v1/support/tickets/'.$ticket->id.'/comments', [
             'body' => 'Thank you. Please continue with the provider confirmation.',

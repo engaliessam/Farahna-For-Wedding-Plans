@@ -19,7 +19,10 @@ const { locale } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const toggle = () => setLocale(locale.value === 'ar' ? 'en' : 'ar')
-const logout = () => { auth.logout(); router.push('/login') }
+const logout = async () => {
+  await auth.logout()
+  await router.replace('/login')
+}
 const select = (item) => {
   active.value = item.label
   router.replace({ query: { ...route.query, section: sectionOf(item), conversation: undefined } })
@@ -60,7 +63,7 @@ watch(() => route.query.section, () => {
           <button @click="toggle" class="rounded-pill border border-line-200 px-3 py-1 text-[13px] font-semibold text-primary-700">
             {{ locale === 'ar' ? 'EN' : 'ع' }}
           </button>
-          <button @click="logout" class="rounded-pill border border-line-200 px-3 py-1 text-[13px] font-semibold text-ink-600 hover:border-danger hover:text-danger">Log out</button>
+          <button :disabled="auth.loggingOut" @click="logout" class="rounded-pill border border-line-200 px-3 py-1 text-[13px] font-semibold text-ink-600 hover:border-danger hover:text-danger disabled:opacity-50">{{ auth.loggingOut ? 'Logging out…' : 'Log out' }}</button>
           <div class="flex h-9 w-9 items-center justify-center rounded-pill bg-primary-700 font-semibold text-white">{{ (auth.user?.name || 'U').charAt(0) }}</div>
         </div>
       </header>

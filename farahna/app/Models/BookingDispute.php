@@ -32,4 +32,9 @@ class BookingDispute extends Model
     {
         return $this->belongsTo(User::class, 'resolved_by');
     }
+
+    public function evidence()
+    {
+        return $this->hasMany(DisputeEvidence::class);
+    }
 }

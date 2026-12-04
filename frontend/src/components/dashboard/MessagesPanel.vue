@@ -11,10 +11,23 @@ const selectedId = ref(null)
 const messages = ref([])
 const draft = ref('')
 const loading = ref(true)
+const loadingMessages = ref(false)
+const loadingMoreConversations = ref(false)
+const loadingOlderMessages = ref(false)
 const sending = ref(false)
 const error = ref('')
 const messageList = ref(null)
-let poller
+const conversationNextCursor = ref(null)
+const messageNextCursor = ref(null)
+const readCursors = new Map()
+let activeMessageConversation = null
+let loadedMoreConversations = false
+let loadedOlderMessages = false
+let messageRequestVersion = 0
+let retryPayload = null
+let pollTimer
+let pollInFlight = false
+let stopped = false
 
 const selected = computed(() => conversations.value.find((item) => item.id === selectedId.value))
 
@@ -32,43 +45,145 @@ function timestamp(value) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 }
 
-async function loadConversations(keepSelection = true) {
+function errorMessage(exception, fallback) {
+  const validation = Object.values(exception.response?.data?.errors || {}).flat().find(Boolean)
+  if (validation) return validation
+  if (exception.response?.status === 429) return 'Too many requests. Please wait a moment and try again.'
+  if (!exception.response) return 'Farahna could not be reached. Check your connection and try again.'
+  return exception.response?.data?.message || fallback
+}
+
+function mergeById(items) {
+  return [...new Map(items.map((item) => [item.id, item])).values()]
+}
+
+function mergeMessages(items) {
+  return mergeById(items).sort((left, right) => left.sequence - right.sequence)
+}
+
+async function loadConversations({ keepSelection = true, append = false, silent = false } = {}) {
+  if (append && !conversationNextCursor.value) return
+  if (append) loadingMoreConversations.value = true
+  else if (!silent) loading.value = true
+
   try {
-    const response = await getConversations()
-    conversations.value = response.data || []
+    const response = await getConversations(append ? conversationNextCursor.value : null)
+    const incoming = response.data || []
+    const incomingIds = new Set(incoming.map((item) => item.id))
+    conversations.value = append
+      ? mergeById([...conversations.value, ...incoming])
+      : (keepSelection
+          ? [...incoming, ...conversations.value.filter((item) => !incomingIds.has(item.id))]
+          : incoming)
+    if (append) {
+      loadedMoreConversations = true
+      conversationNextCursor.value = response.next_cursor || null
+    } else if (!loadedMoreConversations || !keepSelection) {
+      loadedMoreConversations = false
+      conversationNextCursor.value = response.next_cursor || null
+    }
     const requested = Number(route.query.conversation)
     if (!keepSelection || !selectedId.value) {
       selectedId.value = conversations.value.some((item) => item.id === requested) ? requested : conversations.value[0]?.id || null
     }
-  } catch {
-    error.value = 'Messages could not be loaded. Please try again.'
+    if (!silent) error.value = ''
+  } catch (exception) {
+    if (!silent || !conversations.value.length) error.value = errorMessage(exception, 'Messages could not be loaded. Please try again.')
   } finally {
-    loading.value = false
+    if (append) loadingMoreConversations.value = false
+    else if (!silent) loading.value = false
   }
 }
 
-async function loadMessages() {
-  if (!selectedId.value) return
+async function advanceReadCursor(conversationId) {
+  const incomingSequence = messages.value.reduce(
+    (sequence, message) => message.sender_id === auth.user?.id ? sequence : Math.max(sequence, message.sequence),
+    0,
+  )
+  const item = conversations.value.find((conversation) => conversation.id === conversationId)
+  const knownCursor = readCursors.get(conversationId)
+
+  if (
+    knownCursor === undefined
+    && item?.unread_count === 0
+    && incomingSequence <= item.last_sequence
+  ) {
+    readCursors.set(conversationId, incomingSequence)
+    return
+  }
+  if (!incomingSequence || incomingSequence <= (knownCursor || 0)) return
+
+  await markConversationRead(conversationId, incomingSequence)
+  readCursors.set(conversationId, incomingSequence)
+  if (item) item.unread_count = 0
+}
+
+async function loadMessages({ older = false, silent = false } = {}) {
+  const conversationId = selectedId.value
+  if (!conversationId || (older && !messageNextCursor.value)) return
+  const requestVersion = ++messageRequestVersion
+  const previousHeight = messageList.value?.scrollHeight || 0
+  const wasNearBottom = !messageList.value
+    || messageList.value.scrollHeight - messageList.value.scrollTop - messageList.value.clientHeight < 80
+
+  if (older) loadingOlderMessages.value = true
+  else if (!silent) loadingMessages.value = true
+
   try {
-    const response = await getConversationMessages(selectedId.value)
-    messages.value = [...(response.data || [])].reverse()
-    const lastSequence = messages.value.at(-1)?.sequence || 0
-    if (lastSequence) {
-      await markConversationRead(selectedId.value, lastSequence)
-      const item = conversations.value.find((conversation) => conversation.id === selectedId.value)
-      if (item) item.unread_count = 0
+    const response = await getConversationMessages(conversationId, older ? messageNextCursor.value : null)
+    if (requestVersion !== messageRequestVersion || conversationId !== selectedId.value) return
+
+    const ascending = [...(response.data || [])].reverse()
+    if (older) {
+      messages.value = mergeMessages([...ascending, ...messages.value])
+      messageNextCursor.value = response.next_cursor || null
+      loadedOlderMessages = true
+    } else if (activeMessageConversation === conversationId) {
+      messages.value = mergeMessages([...messages.value, ...ascending])
+      if (!loadedOlderMessages) messageNextCursor.value = response.next_cursor || null
+    } else {
+      messages.value = ascending
+      activeMessageConversation = conversationId
+      loadedOlderMessages = false
+      messageNextCursor.value = response.next_cursor || null
+    }
+
+    let readError = ''
+    try {
+      await advanceReadCursor(conversationId)
+    } catch (exception) {
+      readError = errorMessage(exception, 'Messages loaded, but their read status could not be updated.')
     }
     await nextTick()
-    if (messageList.value) messageList.value.scrollTop = messageList.value.scrollHeight
-  } catch {
-    error.value = 'This conversation could not be opened.'
+    if (messageList.value && older) messageList.value.scrollTop = messageList.value.scrollHeight - previousHeight
+    else if (messageList.value && (wasNearBottom || activeMessageConversation !== conversationId)) messageList.value.scrollTop = messageList.value.scrollHeight
+    if (!silent) error.value = readError
+  } catch (exception) {
+    if (!silent) error.value = errorMessage(exception, 'This conversation could not be opened.')
+  } finally {
+    if (older) loadingOlderMessages.value = false
+    else if (!silent) loadingMessages.value = false
   }
 }
 
 async function selectConversation(id) {
+  if (id === selectedId.value && activeMessageConversation === id) return
   selectedId.value = id
+  messages.value = []
+  messageNextCursor.value = null
+  activeMessageConversation = null
+  loadedOlderMessages = false
+  messageRequestVersion++
   error.value = ''
   await loadMessages()
+}
+
+async function loadMoreConversations() {
+  await loadConversations({ append: true })
+}
+
+async function loadOlderMessages() {
+  await loadMessages({ older: true })
 }
 
 async function send() {
@@ -76,36 +191,74 @@ async function send() {
   if (!body || !selectedId.value || sending.value) return
   sending.value = true
   draft.value = ''
+  const conversationId = selectedId.value
+  const payload = retryPayload?.conversation_id === conversationId && retryPayload.body === body
+    ? { client_id: retryPayload.client_id, body: retryPayload.body }
+    : {
+        client_id: globalThis.crypto?.randomUUID?.() || `00000000-0000-4000-8000-${String(Date.now()).slice(-12)}`,
+        body,
+      }
   try {
-    const message = await sendConversationMessage(selectedId.value, {
-      client_id: globalThis.crypto?.randomUUID?.() || `00000000-0000-4000-8000-${String(Date.now()).slice(-12)}`,
-      body,
-    })
-    if (!messages.value.some((item) => item.id === message.id)) messages.value.push(message)
-    await loadConversations(true)
+    const message = await sendConversationMessage(conversationId, payload)
+    messages.value = mergeMessages([...messages.value, message])
+    retryPayload = null
+    await loadConversations({ keepSelection: true, silent: true })
     await nextTick()
     if (messageList.value) messageList.value.scrollTop = messageList.value.scrollHeight
-  } catch {
+    error.value = ''
+  } catch (exception) {
+    retryPayload = { conversation_id: conversationId, ...payload }
     draft.value = body
-    error.value = 'Your message was not sent. Please retry.'
+    error.value = errorMessage(exception, 'Your message was not sent. Please retry.')
   } finally {
     sending.value = false
   }
 }
 
+function schedulePoll() {
+  if (!stopped) pollTimer = window.setTimeout(poll, 10000)
+}
+
+async function poll() {
+  if (stopped) return
+  if (
+    document.visibilityState === 'hidden'
+    || pollInFlight
+    || loading.value
+    || loadingMoreConversations.value
+    || loadingMessages.value
+    || loadingOlderMessages.value
+    || sending.value
+  ) {
+    schedulePoll()
+    return
+  }
+
+  pollInFlight = true
+  try {
+    await loadConversations({ keepSelection: true, silent: true })
+    await loadMessages({ silent: true })
+  } finally {
+    pollInFlight = false
+    schedulePoll()
+  }
+}
+
 onMounted(async () => {
-  await loadConversations(false)
+  await loadConversations({ keepSelection: false })
   await loadMessages()
-  poller = window.setInterval(async () => {
-    await loadConversations(true)
-    await loadMessages()
-  }, 10000)
+  schedulePoll()
 })
-onBeforeUnmount(() => window.clearInterval(poller))
+onBeforeUnmount(() => {
+  stopped = true
+  window.clearTimeout(pollTimer)
+  messageRequestVersion++
+})
 </script>
 
 <template>
   <section class="overflow-hidden rounded-md border border-line-200 bg-surface-100">
+    <p v-if="error" class="bg-danger/10 px-5 py-2 text-xs font-medium text-danger" role="alert">{{ error }}</p>
     <div class="grid min-h-[34rem] md:grid-cols-[19rem_1fr]">
       <aside class="border-b border-line-200 md:border-b-0 md:border-e">
         <header class="border-b border-line-200 px-4 py-3">
@@ -121,6 +274,9 @@ onBeforeUnmount(() => window.clearInterval(poller))
           </span>
           <span class="mt-1 block truncate text-xs text-ink-500">{{ item.booking?.reference }} · {{ preview(item) }}</span>
         </button>
+        <button v-if="conversationNextCursor" type="button" class="block w-full border-b border-line-200 px-4 py-3 text-sm font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreConversations" @click="loadMoreConversations">
+          {{ loadingMoreConversations ? 'Loading…' : 'Load more conversations' }}
+        </button>
       </aside>
 
       <div v-if="selected" class="flex min-h-[34rem] min-w-0 flex-col">
@@ -129,6 +285,10 @@ onBeforeUnmount(() => window.clearInterval(poller))
           <p class="text-xs text-ink-500">{{ selected.booking?.reference }} · {{ selected.booking?.status }}</p>
         </header>
         <div ref="messageList" class="flex-1 space-y-3 overflow-y-auto bg-surface-50 p-5">
+          <button v-if="messageNextCursor" type="button" class="mx-auto block rounded-sm border border-line-200 bg-surface-100 px-4 py-2 text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingOlderMessages" @click="loadOlderMessages">
+            {{ loadingOlderMessages ? 'Loading…' : 'Load earlier messages' }}
+          </button>
+          <p v-if="loadingMessages" class="py-6 text-center text-sm text-ink-500">Loading messages…</p>
           <div v-for="message in messages" :key="message.id" class="flex" :class="message.sender_id === auth.user?.id ? 'justify-end' : 'justify-start'">
             <div class="max-w-[80%] rounded-md px-4 py-2.5" :class="message.sender_id === auth.user?.id ? 'bg-primary-700 text-white' : 'border border-line-200 bg-surface-100 text-ink-900'">
               <p class="whitespace-pre-wrap text-sm leading-6">{{ message.body }}</p>
@@ -136,7 +296,6 @@ onBeforeUnmount(() => window.clearInterval(poller))
             </div>
           </div>
         </div>
-        <p v-if="error" class="bg-danger/10 px-5 py-2 text-xs font-medium text-danger">{{ error }}</p>
         <form class="flex gap-3 border-t border-line-200 p-4" @submit.prevent="send">
           <textarea v-model="draft" rows="1" maxlength="4000" class="min-h-11 flex-1 resize-none rounded-sm border border-line-200 bg-surface-100 px-3 py-2.5 text-sm outline-none focus:border-primary-500" placeholder="Write a message…" @keydown.enter.exact.prevent="send" />
           <button type="submit" class="rounded-sm bg-primary-700 px-5 text-sm font-semibold text-white hover:bg-primary-900 disabled:opacity-50" :disabled="!draft.trim() || sending">{{ sending ? 'Sending…' : 'Send' }}</button>

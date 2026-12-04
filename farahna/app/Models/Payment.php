@@ -8,8 +8,10 @@ class Payment extends Model
 {
     protected $fillable = [
         'booking_id', 'user_id', 'amount', 'currency', 'type',
-        'provider', 'provider_ref', 'provider_transaction_id', 'amount_minor', 'status', 'paid_at', 'meta',
+        'provider', 'provider_ref', 'provider_transaction_id', 'amount_minor', 'status', 'idempotency_key', 'paid_at', 'meta',
     ];
+
+    protected $hidden = ['idempotency_key'];
 
     protected function casts(): array
     {

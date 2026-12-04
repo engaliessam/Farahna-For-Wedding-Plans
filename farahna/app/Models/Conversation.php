@@ -23,6 +23,11 @@ class Conversation extends Model
         return $this->belongsToMany(User::class, 'conversation_participants')->withPivot(['last_read_sequence', 'left_at'])->withTimestamps();
     }
 
+    public function activeParticipants()
+    {
+        return $this->participants()->wherePivotNull('left_at');
+    }
+
     public function messages()
     {
         return $this->hasMany(Message::class);

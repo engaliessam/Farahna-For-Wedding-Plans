@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\PaymentRefund;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -91,10 +92,10 @@ class RefundService
         foreach ($refunds as $refund) {
             try {
                 $result = $this->gateway->refund($refund->payment, $refund->amount_minor);
-                $refund->update(['provider_ref' => $result['provider_ref'] ?? $refund->provider_ref, 'meta' => $result]);
                 if ($result['mode'] === 'test') {
-                    $refund->update(['status' => 'succeeded', 'refunded_at' => now()]);
-                    $this->billing->recordRefund($refund);
+                    $this->completeTestRefund($refund, $result);
+                } else {
+                    $refund->update(['provider_ref' => $result['provider_ref'] ?? $refund->provider_ref, 'meta' => $result]);
                 }
             } catch (\Throwable $error) {
                 $refund->update(['status' => 'failed', 'failure_reason' => mb_substr($error->getMessage(), 0, 500)]);
@@ -105,15 +106,50 @@ class RefundService
         $result = collect($refunds)->map->fresh()->all();
         $total = collect($result)->sum(fn (PaymentRefund $refund) => $refund->amount_minor) / 100;
         $status = collect($result)->contains(fn (PaymentRefund $refund) => $refund->status === 'pending') ? 'submitted' : 'completed';
-        $this->notifications->bookingParties(
-            $booking->fresh(),
-            $status === 'completed' ? 'refund_completed' : 'refund_submitted',
-            $status === 'completed' ? 'Refund completed' : 'Refund submitted',
-            'An EGP '.number_format($total, 2)." refund for booking {$booking->reference} was {$status}.",
-            null,
-            ['amount' => $total, 'currency' => 'EGP', 'status' => $status],
-        );
+        try {
+            $this->notifications->bookingParties(
+                $booking->fresh(),
+                $status === 'completed' ? 'refund_completed' : 'refund_submitted',
+                $status === 'completed' ? 'Refund completed' : 'Refund submitted',
+                'An EGP '.number_format($total, 2)." refund for booking {$booking->reference} was {$status}.",
+                null,
+                ['amount' => $total, 'currency' => 'EGP', 'status' => $status],
+            );
+        } catch (\Throwable $error) {
+            Log::warning('Refund notification failed after refund state committed.', [
+                'booking_id' => $booking->id,
+                'error' => $error->getMessage(),
+            ]);
+        }
 
         return $result;
+    }
+
+    private function completeTestRefund(PaymentRefund $refund, array $gatewayResult): void
+    {
+        $bookingId = $refund->payment->booking_id;
+
+        DB::transaction(function () use ($refund, $gatewayResult, $bookingId): void {
+            $booking = Booking::query()->lockForUpdate()->findOrFail($bookingId);
+            $refund = PaymentRefund::query()->lockForUpdate()->findOrFail($refund->id);
+            $refund->update([
+                'provider_ref' => $gatewayResult['provider_ref'] ?? $refund->provider_ref,
+                'meta' => $gatewayResult,
+                'status' => 'succeeded',
+                'refunded_at' => now(),
+                'failure_reason' => null,
+            ]);
+            $this->billing->recordRefund($refund);
+
+            $booking->refresh();
+            if ((float) $booking->amount_paid > 0
+                && (float) $booking->amount_refunded >= (float) $booking->amount_paid) {
+                $booking->update([
+                    'status' => 'refunded',
+                    'payment_status' => 'refunded',
+                    'protection_status' => 'refunded',
+                ]);
+            }
+        }, 3);
     }
 }

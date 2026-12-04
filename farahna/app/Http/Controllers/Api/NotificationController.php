@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\NotificationResource;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
@@ -15,15 +16,22 @@ class NotificationController extends Controller
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
         ]);
         $query = $request->user()->notifications()->latest();
-        if (($filters['unread'] ?? false) === true) {
-            $query->whereNull('read_at');
+        if (array_key_exists('unread', $filters)) {
+            $request->boolean('unread')
+                ? $query->whereNull('read_at')
+                : $query->whereNotNull('read_at');
         }
         if (! empty($filters['kind'])) {
             $query->where('data->kind', $filters['kind']);
         }
 
+        $notifications = $query->paginate($filters['per_page'] ?? 20);
+        $notifications->setCollection($notifications->getCollection()->map(
+            fn ($notification) => (new NotificationResource($notification))->resolve($request)
+        ));
+
         return response()->json([
-            'data' => $query->paginate($filters['per_page'] ?? 20),
+            'data' => $notifications,
             'unread_count' => $request->user()->unreadNotifications()->count(),
         ]);
     }
@@ -38,7 +46,7 @@ class NotificationController extends Controller
         $item = $request->user()->notifications()->findOrFail($notification);
         $item->markAsRead();
 
-        return response()->json(['data' => $item->fresh()]);
+        return response()->json(['data' => (new NotificationResource($item->fresh()))->resolve($request)]);
     }
 
     public function readAll(Request $request)

@@ -26,4 +26,9 @@ class FinancialLedgerTransaction extends Model
     {
         return $this->hasMany(FinancialLedgerEntry::class);
     }
+
+    public function booking()
+    {
+        return $this->belongsTo(Booking::class);
+    }
 }

@@ -14,8 +14,9 @@ const L = (en, ar) => (locale.value === 'ar' ? ar : en)
 <template>
   <transition name="cmpbar">
     <div v-if="compare.count && route.path !== '/compare'"
-      class="fixed inset-x-0 bottom-0 z-40 border-t border-line-200 bg-surface-100/95 shadow-3 backdrop-blur">
-      <div class="mx-auto flex max-w-[1240px] flex-wrap items-center gap-3 px-5 py-3">
+      class="fixed inset-x-0 bottom-0 z-40 border-t border-line-200 bg-surface-100/95 shadow-3 backdrop-blur"
+      :class="route.name === 'vendor' ? 'hidden sm:block' : ''">
+      <div class="mx-auto flex max-w-[1240px] flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
         <span class="text-[14px] font-semibold text-ink-900">
           {{ compare.count }}
           {{ compare.count === 1 ? L('vendor selected', 'عنصر مختار') : L('vendors selected', 'عناصر مختارة') }}

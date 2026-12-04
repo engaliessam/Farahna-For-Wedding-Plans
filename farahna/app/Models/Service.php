@@ -25,6 +25,6 @@ class Service extends Model
 
     public function packages()
     {
-        return $this->belongsToMany(Package::class, 'package_services')->withPivot('value', 'quantity');
+        return $this->belongsToMany(Package::class, 'package_services')->withPivot('quantity');
     }
 }

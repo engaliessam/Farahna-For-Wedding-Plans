@@ -13,6 +13,6 @@ class Amenity extends Model
 
     public function venues()
     {
-        return $this->belongsToMany(Venue::class, 'venue_amenities')->withPivot('value', 'quantity');
+        return $this->belongsToMany(Venue::class, 'venue_amenities')->withPivot('value');
     }
 }

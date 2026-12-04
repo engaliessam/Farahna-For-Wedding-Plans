@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -60,6 +61,11 @@ class Vendor extends Model
         return $this->hasMany(AvailabilitySlot::class);
     }
 
+    public function appointments()
+    {
+        return $this->hasMany(VendorAppointment::class);
+    }
+
     public function inquiries()
     {
         return $this->hasMany(Inquiry::class);
@@ -85,6 +91,11 @@ class Vendor extends Model
         return $this->hasMany(VendorSubscription::class);
     }
 
+    public function subscriptionOrders()
+    {
+        return $this->hasMany(SubscriptionOrder::class);
+    }
+
     public function activeSubscription()
     {
         return $this->hasOne(VendorSubscription::class)->ofMany(['id' => 'max'], fn ($query) => $query->whereIn('status', ['active', 'trialing'])
@@ -97,8 +108,57 @@ class Vendor extends Model
         return $this->hasMany(PromotedListing::class);
     }
 
+    public function promotionOrders()
+    {
+        return $this->hasMany(PromotionOrder::class);
+    }
+
     public function media()
     {
         return $this->morphMany(Media::class, 'mediable');
+    }
+
+    public function approvedMedia()
+    {
+        return $this->morphMany(Media::class, 'mediable')
+            ->where('moderation_status', 'approved');
+    }
+
+    public function approvedCoverMedia()
+    {
+        return $this->morphOne(Media::class, 'mediable')->ofMany(
+            ['sort_order' => 'min', 'id' => 'min'],
+            fn (Builder $query) => $query
+                ->where('moderation_status', 'approved')
+                ->where('is_cover', true),
+        );
+    }
+
+    public function approvedFallbackMedia()
+    {
+        return $this->morphOne(Media::class, 'mediable')->ofMany(
+            ['sort_order' => 'min', 'id' => 'min'],
+            fn (Builder $query) => $query->where('moderation_status', 'approved'),
+        );
+    }
+
+    public function statusLogs()
+    {
+        return $this->hasMany(VendorStatusLog::class);
+    }
+
+    public function scopePubliclyVisible(Builder $query): Builder
+    {
+        return $query
+            ->where('status', 'active')
+            ->whereNotNull('published_at')
+            ->whereHas('area', fn (Builder $area) => $area
+                ->where('is_active', true)
+                ->whereHas('city', fn (Builder $city) => $city
+                    ->where('is_active', true)
+                    ->where('slug', config('marketplace.launch_city_slug'))
+                    ->whereHas('governorate', fn (Builder $governorate) => $governorate->where('is_active', true))
+                )
+            );
     }
 }

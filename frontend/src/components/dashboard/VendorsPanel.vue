@@ -1,70 +1,132 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import RatingStars from '@/components/ui/RatingStars.vue'
-import { admin, statusColor } from '@/data/dashboard'
-import { adminVendors, adminFeature, adminSuspend } from '@/services/data'
+import { fetchAdminVendors, setVendorFeatured, setVendorStatus } from '@/services/trust'
 import { toast } from '@/lib/toast'
+import { useAuthStore } from '@/stores/auth'
 
-// Instant paint from mock, then hydrate from the live API (admin token required).
-const rows = ref(admin.vendors.map((v) => ({ ...v })))
+const auth = useAuthStore()
+const isAdmin = auth.role === 'admin'
+const rows = ref([])
 const q = ref('')
-onMounted(async () => {
-  const r = await adminVendors()
-  if (r.data?.length) rows.value = r.data
-})
+const status = ref('')
+const page = ref(1)
+const lastPage = ref(1)
+const loading = ref(false)
+const error = ref('')
+const busy = ref(null)
 
-const filtered = computed(() =>
-  rows.value.filter((v) => v.name.toLowerCase().includes(q.value.trim().toLowerCase())))
-const chip = (s) => {
-  const c = statusColor[s] || { fg: 'var(--color-ink-500)', bg: 'var(--color-line-200)' }
-  return { color: c.fg, background: c.bg }
+const chip = (value) => value === 'active'
+  ? { color: 'var(--avail-available-fg)', background: 'var(--avail-available-bg)' }
+  : value === 'suspended' || value === 'rejected'
+    ? { color: 'var(--color-danger)', background: 'rgb(254 226 226)' }
+    : { color: 'var(--avail-limited-fg)', background: 'var(--avail-limited-bg)' }
+
+async function load(targetPage = 1) {
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await fetchAdminVendors({
+      page: targetPage,
+      per_page: 30,
+      ...(q.value.trim() ? { q: q.value.trim() } : {}),
+      ...(status.value ? { status: status.value } : {}),
+    })
+    rows.value = response.data || []
+    page.value = response.current_page || targetPage
+    lastPage.value = response.last_page || 1
+  } catch (exception) {
+    rows.value = []
+    error.value = exception.response?.data?.message || 'Vendors could not be loaded.'
+  } finally {
+    loading.value = false
+  }
 }
-async function toggleFeature(v) {
-  v.featured = !v.featured
-  try { if (v.id) await adminFeature(v.id) } catch { /* offline/demo */ }
-  toast(v.featured ? `Featured ${v.name}` : `Unfeatured ${v.name}`)
+
+function reason(promptText, minimum = 10) {
+  const answer = window.prompt(promptText, '')?.trim()
+  if (!answer) return null
+  if (answer.length < minimum) {
+    error.value = `Please record a reason of at least ${minimum} characters.`
+    return null
+  }
+  return answer
 }
-async function toggleSuspend(v) {
-  v.status = v.status === 'suspended' ? 'active' : 'suspended'
-  try { if (v.id) await adminSuspend(v.id) } catch { /* offline/demo */ }
-  toast(v.status === 'suspended' ? `Suspended ${v.name}` : `Restored ${v.name}`)
+
+async function feature(vendor) {
+  const desired = !vendor.featured
+  const explanation = reason(desired ? 'Why should this vendor be featured?' : 'Why is this vendor being unfeatured?', 5)
+  if (!explanation) return
+  busy.value = `feature-${vendor.id}`
+  error.value = ''
+  try {
+    const updated = await setVendorFeatured(vendor.id, desired, explanation)
+    vendor.featured = updated.featured
+    toast(vendor.featured ? `Featured ${vendor.name}.` : `Unfeatured ${vendor.name}.`)
+  } catch (exception) {
+    error.value = exception.response?.data?.message || 'The featured state could not be changed.'
+  } finally {
+    busy.value = null
+  }
 }
+
+async function changeStatus(vendor) {
+  const desired = vendor.status === 'suspended' ? 'active' : 'suspended'
+  const explanation = reason(desired === 'suspended' ? 'Why is this vendor being suspended?' : 'Why is this vendor being restored?')
+  if (!explanation) return
+  busy.value = `status-${vendor.id}`
+  error.value = ''
+  try {
+    const updated = await setVendorStatus(vendor.id, desired, explanation)
+    vendor.status = updated.status
+    if (updated.status !== 'active') vendor.featured = false
+    toast(updated.status === 'active' ? `Restored ${vendor.name}.` : `Suspended ${vendor.name}.`)
+  } catch (exception) {
+    error.value = exception.response?.data?.message || 'The vendor status could not be changed.'
+  } finally {
+    busy.value = null
+  }
+}
+
+onMounted(load)
 </script>
 
 <template>
-  <div class="rounded-md border border-line-200 bg-surface-100">
-    <div class="flex items-center justify-between border-b border-line-200 px-5 py-3">
-      <h3 class="text-h4 font-semibold text-ink-900">All vendors</h3>
-      <input v-model="q" placeholder="Search vendors…" class="rounded-sm border border-line-200 px-3 py-1.5 text-[13px]" />
+  <section class="overflow-hidden rounded-md border border-line-200 bg-surface-100">
+    <form class="flex flex-wrap items-center gap-3 border-b border-line-200 px-5 py-3" @submit.prevent="load(1)">
+      <h3 class="me-auto text-h4 font-semibold text-ink-900">All vendors</h3>
+      <select v-model="status" class="rounded-sm border border-line-200 px-3 py-2 text-[13px]" @change="load(1)">
+        <option value="">All statuses</option><option value="pending">Pending</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="rejected">Rejected</option>
+      </select>
+      <input v-model="q" maxlength="120" placeholder="Search vendors…" class="rounded-sm border border-line-200 px-3 py-2 text-[13px]">
+      <button class="rounded-sm bg-primary-700 px-4 py-2 text-[13px] font-semibold text-white">Search</button>
+    </form>
+    <p v-if="error" class="m-4 rounded-sm bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{{ error }}</p>
+    <p v-if="loading" class="p-8 text-center text-sm text-ink-500">Loading vendors…</p>
+
+    <div v-else class="overflow-x-auto">
+      <table class="w-full min-w-[52rem] text-[14px]">
+        <thead class="text-[12px] uppercase tracking-wide text-ink-500">
+          <tr class="border-b border-line-200"><th class="px-5 py-2 text-start font-semibold">Vendor</th><th class="px-5 py-2 text-start font-semibold">Category</th><th class="px-5 py-2 text-start font-semibold">Area</th><th class="px-5 py-2 text-start font-semibold">Rating</th><th class="px-5 py-2 text-start font-semibold">Status</th><th class="px-5 py-2 text-end font-semibold">Actions</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="vendor in rows" :key="vendor.id" class="border-b border-line-200 last:border-0">
+            <td class="px-5 py-3 font-medium text-ink-900">{{ vendor.name }}<span v-if="vendor.featured" class="ms-2 rounded-pill bg-secondary-100 px-2 py-0.5 text-[11px] font-semibold text-secondary-500">★ Featured</span></td>
+            <td class="px-5 py-3 text-ink-500">{{ vendor.category }}</td><td class="px-5 py-3 text-ink-500">{{ vendor.area }}</td>
+            <td class="px-5 py-3"><RatingStars v-if="vendor.rating" :value="vendor.rating" size="sm" /><span v-else class="text-ink-300">—</span></td>
+            <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(vendor.status)">{{ vendor.status }}</span></td>
+            <td class="px-5 py-3 text-end">
+              <button v-if="isAdmin && vendor.status === 'active'" class="text-[13px] font-semibold text-primary-700 disabled:opacity-50" :disabled="busy" @click="feature(vendor)">{{ vendor.featured ? 'Unfeature' : 'Feature' }}</button>
+              <button v-if="isAdmin && ['active', 'suspended'].includes(vendor.status)" class="ms-3 text-[13px] font-semibold text-danger disabled:opacity-50" :disabled="busy" @click="changeStatus(vendor)">{{ vendor.status === 'suspended' ? 'Restore' : 'Suspend' }}</button>
+            </td>
+          </tr>
+          <tr v-if="!rows.length"><td colspan="6" class="px-5 py-8 text-center text-ink-500">No vendors match these filters.</td></tr>
+        </tbody>
+      </table>
     </div>
-    <table class="w-full text-[14px]">
-      <thead class="text-[12px] uppercase tracking-wide text-ink-500">
-        <tr class="border-b border-line-200">
-          <th class="px-5 py-2 text-start font-semibold">Vendor</th>
-          <th class="px-5 py-2 text-start font-semibold">Category</th>
-          <th class="px-5 py-2 text-start font-semibold">Area</th>
-          <th class="px-5 py-2 text-start font-semibold">Rating</th>
-          <th class="px-5 py-2 text-start font-semibold">Status</th>
-          <th class="px-5 py-2 text-end font-semibold">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="v in filtered" :key="v.id || v.name" class="border-b border-line-200 last:border-0">
-          <td class="px-5 py-3 font-medium text-ink-900">
-            {{ v.name }}
-            <span v-if="v.featured" class="ms-2 rounded-pill bg-secondary-100 px-2 py-0.5 text-[11px] font-semibold text-secondary-500">★ Featured</span>
-          </td>
-          <td class="px-5 py-3 text-ink-500">{{ v.category }}</td>
-          <td class="px-5 py-3 text-ink-500">{{ v.area }}</td>
-          <td class="px-5 py-3"><RatingStars v-if="v.rating" :value="v.rating" size="sm" /><span v-else class="text-ink-300">—</span></td>
-          <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(v.status)">{{ v.status }}</span></td>
-          <td class="px-5 py-3 text-end">
-            <button class="text-[13px] font-semibold text-primary-700" @click="toggleFeature(v)">{{ v.featured ? 'Unfeature' : 'Feature' }}</button>
-            <button class="ms-3 text-[13px] font-semibold text-danger" @click="toggleSuspend(v)">{{ v.status === 'suspended' ? 'Restore' : 'Suspend' }}</button>
-          </td>
-        </tr>
-        <tr v-if="!filtered.length"><td colspan="6" class="px-5 py-6 text-center text-ink-500">No vendors match “{{ q }}”.</td></tr>
-      </tbody>
-    </table>
-  </div>
+
+    <div v-if="lastPage > 1" class="flex items-center justify-between border-t border-line-200 px-5 py-3 text-sm text-ink-500">
+      <button :disabled="page <= 1" class="font-semibold text-primary-700 disabled:text-ink-300" @click="load(page - 1)">← Previous</button><span>Page {{ page }} of {{ lastPage }}</span><button :disabled="page >= lastPage" class="font-semibold text-primary-700 disabled:text-ink-300" @click="load(page + 1)">Next →</button>
+    </div>
+  </section>
 </template>

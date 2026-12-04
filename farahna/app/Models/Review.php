@@ -39,4 +39,9 @@ class Review extends Model
     {
         return $this->belongsTo(ReviewEligibility::class, 'review_eligibility_id');
     }
+
+    public function moderationActions()
+    {
+        return $this->morphMany(ModerationAction::class, 'subject');
+    }
 }
