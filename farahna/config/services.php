@@ -72,7 +72,10 @@ return [
     // Google Gemini, used when AI_PROVIDER=gemini. Quotas and AI_ENABLED above still apply.
     'gemini' => [
         'key' => env('GEMINI_API_KEY'),
-        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
+        // Free-tier models; when one is busy (503) or slow, the next is tried.
+        'model' => env('GEMINI_MODEL', 'gemini-4-hydrogen'),
+        'fallback_models' => env('GEMINI_FALLBACK_MODELS', 'gemini-3.5-flash-lite,gemini-3.8-flash'),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 25),
         'endpoint' => env('GEMINI_ENDPOINT', 'https://generativelanguage.googleapis.com/v1beta/models'),
         'price_input' => (float) env('GEMINI_PRICE_INPUT', 0),
         'price_output' => (float) env('GEMINI_PRICE_OUTPUT', 0),

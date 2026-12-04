@@ -151,46 +151,67 @@ class AiClient
     /**
      * Gemini generateContent with a JSON schema. Same contract as json():
      * decoded array on success, null (and a fallback) on any problem.
+     *
+     * Free-tier Gemini models are often "experiencing high demand" (503) or
+     * hang, so each model gets a short timeout and a busy model hands over to
+     * the next one in GEMINI_MODEL + GEMINI_FALLBACK_MODELS.
      */
     private function geminiJson(string $feature, string $system, array $messages, array $schema, int $maxTokens, array $context): ?array
     {
-        $started = microtime(true);
-        $usage = ['in' => 0, 'out' => 0];
+        $body = [
+            'systemInstruction' => ['parts' => [['text' => $system]]],
+            'contents' => array_map(fn ($m) => [
+                'role' => $m['role'] === 'assistant' ? 'model' : 'user',
+                'parts' => [['text' => (string) $m['content']]],
+            ], $messages),
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+                'responseJsonSchema' => $schema,
+                // Gemini counts its own thinking against this cap, so leave room.
+                'maxOutputTokens' => max($maxTokens * 2, 8192),
+            ],
+        ];
 
-        try {
-            $response = Http::withHeaders(['x-goog-api-key' => (string) config('services.gemini.key')])
-                ->acceptJson()
-                ->timeout((int) config('services.anthropic.timeout', 45))
-                ->retry(2, 500, fn ($e) => $e instanceof \Illuminate\Http\Client\RequestException && in_array($e->response->status(), [429, 500, 503], true), throw: false)
-                ->post(rtrim((string) config('services.gemini.endpoint'), '/').'/'.$this->model().':generateContent', [
-                    'systemInstruction' => ['parts' => [['text' => $system]]],
-                    'contents' => array_map(fn ($m) => [
-                        'role' => $m['role'] === 'assistant' ? 'model' : 'user',
-                        'parts' => [['text' => (string) $m['content']]],
-                    ], $messages),
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                        'responseJsonSchema' => $schema,
-                        // Gemini counts its own thinking against this cap, so leave room.
-                        'maxOutputTokens' => max($maxTokens * 2, 8192),
-                    ],
-                ]);
+        foreach ($this->geminiModels() as $model) {
+            $started = microtime(true);
+            $usage = ['in' => 0, 'out' => 0];
+
+            try {
+                $response = Http::withHeaders(['x-goog-api-key' => (string) config('services.gemini.key')])
+                    ->acceptJson()
+                    ->connectTimeout(5)
+                    ->timeout((int) config('services.gemini.timeout', 25))
+                    ->post(rtrim((string) config('services.gemini.endpoint'), '/').'/'.$model.':generateContent', $body);
+            } catch (Throwable $exception) {
+                // Timeout or connection problem: try the next model.
+                Log::warning('Gemini call crashed', ['feature' => $feature, 'model' => $model, 'error' => class_basename($exception)]);
+                $this->log($feature, $context, $usage, $started, 'timeout', $model);
+
+                continue;
+            }
 
             $usage = [
                 'in' => (int) $response->json('usageMetadata.promptTokenCount', 0),
                 'out' => (int) $response->json('usageMetadata.candidatesTokenCount', 0) + (int) $response->json('usageMetadata.thoughtsTokenCount', 0),
             ];
 
+            if (in_array($response->status(), [429, 500, 503, 504], true)) {
+                Log::warning('Gemini model busy', ['feature' => $feature, 'model' => $model, 'status' => $response->status()]);
+                $this->log($feature, $context, $usage, $started, 'busy_'.$response->status(), $model);
+
+                continue;
+            }
+
             if (! $response->successful()) {
-                Log::warning('Gemini call failed', ['feature' => $feature, 'status' => $response->status(), 'message' => $response->json('error.message')]);
-                $this->log($feature, $context, $usage, $started, 'api_error');
+                Log::warning('Gemini call failed', ['feature' => $feature, 'model' => $model, 'status' => $response->status(), 'message' => $response->json('error.message')]);
+                $this->log($feature, $context, $usage, $started, 'api_error', $model);
 
                 return null;
             }
 
             $finish = (string) $response->json('candidates.0.finishReason', '');
             if ($finish !== 'STOP') {
-                $this->log($feature, $context, $usage, $started, 'stop_'.strtolower($finish ?: 'blocked'));
+                $this->log($feature, $context, $usage, $started, 'stop_'.strtolower($finish ?: 'blocked'), $model);
 
                 return null;
             }
@@ -200,20 +221,25 @@ class AiClient
                 ->pluck('text')->implode('');
             $data = json_decode($text, true);
             if (! is_array($data)) {
-                $this->log($feature, $context, $usage, $started, 'bad_json');
+                $this->log($feature, $context, $usage, $started, 'bad_json', $model);
 
                 return null;
             }
 
-            $this->log($feature, $context, $usage, $started, 'ok');
+            $this->log($feature, $context, $usage, $started, 'ok', $model);
 
             return $data;
-        } catch (Throwable $exception) {
-            Log::warning('Gemini call crashed', ['feature' => $feature, 'error' => class_basename($exception), 'message' => $exception->getMessage()]);
-            $this->log($feature, $context, $usage, $started, 'error');
-
-            return null;
         }
+
+        return null;
+    }
+
+    /** @return list<string> */
+    private function geminiModels(): array
+    {
+        $fallbacks = array_map('trim', explode(',', (string) config('services.gemini.fallback_models', '')));
+
+        return array_values(array_unique(array_filter([$this->model(), ...$fallbacks])));
     }
 
     private function client(): Client
@@ -222,7 +248,7 @@ class AiClient
     }
 
     /** Usage and cost only; prompts and answers are never stored. */
-    private function log(string $feature, array $context, array $usage, float $started, string $status): void
+    private function log(string $feature, array $context, array $usage, float $started, string $status, ?string $model = null): void
     {
         try {
             $prices = 'services.'.$this->provider();
@@ -233,7 +259,7 @@ class AiClient
                 'feature' => $feature,
                 'user_id' => $context['user_id'] ?? null,
                 'vendor_id' => $context['vendor_id'] ?? null,
-                'model' => $this->model(),
+                'model' => $model ?? $this->model(),
                 'input_tokens' => $usage['in'],
                 'output_tokens' => $usage['out'],
                 'cost_usd' => round($cost, 6),

@@ -32,7 +32,8 @@ x-app-environment: &app-environment
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
+  GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.5-flash-lite,gemini-3.8-flash}
   FAL_KEY: ${FAL_KEY:-}
   TRYON_DAILY_LIMIT: ${TRYON_DAILY_LIMIT:-3}
   WAIT_FOR_DATABASE: "true"

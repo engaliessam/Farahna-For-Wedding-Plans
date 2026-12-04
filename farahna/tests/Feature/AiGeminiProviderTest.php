@@ -24,6 +24,7 @@ class AiGeminiProviderTest extends TestCase
             'services.anthropic.key' => null,
             'services.gemini.key' => 'test-gemini-key',
             'services.gemini.model' => 'gemini-3.8-flash',
+            'services.gemini.fallback_models' => '',
         ]);
     }
 
@@ -64,6 +65,19 @@ class AiGeminiProviderTest extends TestCase
             $this->assertNull($ai->json('listing', 'sys', [['role' => 'user', 'content' => 'x']], $this->schema));
             $this->assertDatabaseHas('ai_usage_logs', ['feature' => 'listing', 'status' => $status]);
         }
+    }
+
+    public function test_busy_model_hands_over_to_the_next_one(): void
+    {
+        config(['services.gemini.fallback_models' => 'gemini-3.5-flash-lite']);
+        Http::fake([
+            '*gemini-3.8-flash:generateContent' => Http::response(['error' => ['message' => 'high demand']], 503),
+            '*gemini-3.5-flash-lite:generateContent' => Http::response(['candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => '{"reply":"ok"}']]]]]]),
+        ]);
+
+        $this->assertSame(['reply' => 'ok'], app(AiClient::class)->json('planner', 'sys', [['role' => 'user', 'content' => 'x']], $this->schema));
+        $this->assertDatabaseHas('ai_usage_logs', ['model' => 'gemini-3.8-flash', 'status' => 'busy_503']);
+        $this->assertDatabaseHas('ai_usage_logs', ['model' => 'gemini-3.5-flash-lite', 'status' => 'ok']);
     }
 
     public function test_gemini_without_key_is_off_and_planner_still_works(): void
