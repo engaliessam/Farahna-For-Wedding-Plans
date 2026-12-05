@@ -36,6 +36,7 @@ x-app-environment: &app-environment
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
   GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.5-flash-lite,gemini-3.8-flash}
+  TRYON_ENABLED: ${TRYON_ENABLED:-false}
   FAL_KEY: ${FAL_KEY:-}
   TRYON_DAILY_LIMIT: ${TRYON_DAILY_LIMIT:-3}
   WAIT_FOR_DATABASE: "true"

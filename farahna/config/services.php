@@ -83,6 +83,8 @@ return [
 
     // Dress virtual try-on (FASHN v1.6 on fal.ai). No key = feature hidden.
     'fal' => [
+        // Off until the fal account has credit; the key alone does not turn it on.
+        'tryon_enabled' => (bool) env('TRYON_ENABLED', false),
         'key' => env('FAL_KEY'),
         'tryon_endpoint' => env('FAL_TRYON_ENDPOINT', 'https://fal.run/fal-ai/fashn/tryon/v1.6'),
         'tryon_daily_limit' => (int) env('TRYON_DAILY_LIMIT', 3),

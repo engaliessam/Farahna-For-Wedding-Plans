@@ -24,7 +24,8 @@ class TryOnService
 {
     public function enabled(): bool
     {
-        return filled(config('services.fal.key'));
+        return filter_var(config('services.fal.tryon_enabled'), FILTER_VALIDATE_BOOL)
+            && filled(config('services.fal.key'));
     }
 
     /** True while the user still has try-ons left today; counts this one. */

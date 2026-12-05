@@ -34,7 +34,9 @@ Build order: **#1 planner, #4 inquiry replies**, then #2, #8, #5, #6, #7. **#3 t
 - **AI**: none needed — rule-based and instant. Claude is only used inside #1 to explain it in words.
 - **Cost**: $0. **Monetization**: drives discovery traffic per category.
 
-## 3. Dress virtual try-on (customer, P2 — built, needs FAL_KEY)
+## 3. Dress virtual try-on (customer, P2 — built, switched off for launch)
+
+- **Launch status (2026-12-05)**: hidden behind `TRYON_ENABLED` (default `false`) because the fal account could not be topped up. To turn it on: add fal credit, set `TRYON_ENABLED=true` with `FAL_KEY` in `.env.docker`, restart app and queue.
 
 - **Scope**: bride uploads a full-length photo, picks a dress from a dress store's gallery, gets a preview image.
 - **Proposed provider**: **FASHN Try-On v1.6 via fal.ai** (~**$0.075/image**, pay per use, no monthly fee). Alternative: Bria try-on on fal (~$0.04/image, less faithful on lace/patterns). Long bridal gowns are harder than everyday clothes, so we pilot with 2–3 dress stores first.

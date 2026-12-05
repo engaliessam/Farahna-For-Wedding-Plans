@@ -28,7 +28,7 @@ class AiTryOnTest extends TestCase
         parent::setUp();
         $this->seed(BusinessModelSeeder::class);
         Storage::fake('local');
-        config(['services.fal.key' => 'test-fal-key', 'services.fal.tryon_daily_limit' => 2]);
+        config(['services.fal.tryon_enabled' => true, 'services.fal.key' => 'test-fal-key', 'services.fal.tryon_daily_limit' => 2]);
 
         $this->customer = User::where('email', 'couple@farahna.test')->firstOrFail();
         $vendor = Vendor::where('slug', 'lamia-bridal-mansoura')->firstOrFail();
@@ -63,6 +63,8 @@ class AiTryOnTest extends TestCase
     public function test_status_and_endpoint_report_not_configured_without_key(): void
     {
         config(['services.fal.key' => null]);
+        $this->getJson('/api/v1/ai/status')->assertOk()->assertJsonPath('data.try_on', false);
+        config(['services.fal.key' => 'test-fal-key', 'services.fal.tryon_enabled' => false]);
         $this->getJson('/api/v1/ai/status')->assertOk()->assertJsonPath('data.try_on', false);
         $this->actingAs($this->customer)->post('/api/v1/ai/try-on', $this->payload(), ['Accept' => 'application/json'])
             ->assertStatus(503)->assertJsonPath('code', 'not_configured');
