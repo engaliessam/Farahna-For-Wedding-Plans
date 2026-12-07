@@ -61,3 +61,11 @@ export const approvePromotion = (id) => api.patch(`/admin/promotions/${id}/appro
 export const rejectPromotion = (id, reason) => api.patch(`/admin/promotions/${id}/reject`, { reason }).then((r) => r.data.data)
 export const fetchAppeals = (params = {}) => api.get('/admin/suspension-appeals', { params }).then((r) => r.data)
 export const decideAppeal = (id, decision, reason) => api.patch(`/admin/suspension-appeals/${id}`, { decision, reason }).then((r) => r.data.data)
+
+// Vendor sign-up: one application per vendor account, reviewed by an admin.
+export const fetchVendorApplication = () => api.get('/vendor/application').then((r) => r.data)
+export const requestVendorPhoneCode = (phone, channel = 'sms') => api.post('/vendor/application/phone-otp', { phone, channel }).then((r) => r.data)
+export const submitVendorApplication = (payload) => api.post('/vendor/application', payload).then((r) => r.data.data)
+export const updateVendorApplication = (payload) => api.put('/vendor/application', payload).then((r) => r.data.data)
+export const fetchVendorApplicationForReview = (id) => api.get(`/admin/vendors/${id}/application`).then((r) => r.data.data)
+export const setVendorSample = (id, isSample) => api.patch(`/admin/vendors/${id}/sample`, { is_sample: isSample }).then((r) => r.data.data)

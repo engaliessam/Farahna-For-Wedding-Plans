@@ -20,7 +20,7 @@ class MediaController extends Controller
     public function store(Request $request, Vendor $vendor)
     {
         $this->authorizeOwner($request, $vendor);
-        abort_unless($vendor->status === 'active', 409, 'Only an active vendor can upload public listing media.');
+        abort_unless(in_array($vendor->status, ['active', 'pending', 'rejected'], true), 409, 'This listing cannot take new media.');
         $data = $request->validate([
             'file' => ['required', 'file', 'max:20480', 'mimetypes:image/jpeg,image/png,image/webp,video/mp4'],
             'alt_text' => ['nullable', 'string', 'max:255'],
@@ -36,8 +36,10 @@ class MediaController extends Controller
 
         $media = DB::transaction(function () use ($vendor, $disk, $path, $mime, $type, $file, $data, $width, $height, $hash) {
             $vendor = Vendor::query()->lockForUpdate()->findOrFail($vendor->id);
-            $limit = (int) ($vendor->activeSubscription()->with('plan')->first()?->plan?->media_limit
-                ?? config('marketplace.default_media_limit', 12));
+            $limit = $vendor->status === 'active'
+                ? (int) ($vendor->activeSubscription()->with('plan')->first()?->plan?->media_limit
+                    ?? config('marketplace.default_media_limit', 12))
+                : (int) config('marketplace.application_media_limit', 12);
             abort_if($vendor->media()->count() >= $limit, 409, "Your current plan allows at most {$limit} media files.");
             abort_if($vendor->media()->where('url', 'private://sha256/'.$hash)->exists(), 409, 'This file has already been uploaded.');
 

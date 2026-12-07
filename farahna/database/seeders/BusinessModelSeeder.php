@@ -97,7 +97,7 @@ class BusinessModelSeeder extends Seeder
                 'description' => 'Test vendor for Farahna business-model acceptance scenarios.',
                 'phone' => $owner->phone, 'status' => 'active', 'verification_status' => 'verified',
                 'min_price' => $min, 'max_price' => $max, 'currency' => 'EGP', 'avg_rating' => $rating,
-                'reviews_count' => 3, 'profile_completeness' => 100, 'published_at' => now()->subMonth(),
+                'reviews_count' => 3, 'profile_completeness' => 100, 'published_at' => now()->subMonth(), 'is_sample' => true,
             ]);
 
             return [$key => $vendor];

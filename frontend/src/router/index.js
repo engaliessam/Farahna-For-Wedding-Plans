@@ -7,6 +7,7 @@ const routes = [
   { path: '/vendor/:slug', name: 'vendor', component: () => import('@/views/VendorProfileView.vue') },
   { path: '/planner', name: 'planner', component: () => import('@/views/PlannerView.vue') },
   { path: '/compare', name: 'compare', component: () => import('@/views/CompareView.vue') },
+  { path: '/join', name: 'vendor-join', component: () => import('@/views/VendorApplyView.vue'), meta: { requiresAuth: true, roles: ['vendor'] } },
   { path: '/claim', name: 'claim', component: () => import('@/views/ClaimView.vue'), meta: { requiresAuth: true, roles: ['vendor'] } },
   { path: '/login', name: 'login', component: () => import('@/views/AuthView.vue'), meta: { bare: true, guestOnly: true } },
   { path: '/account', name: 'account', component: () => import('@/views/CustomerDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['customer'] } },

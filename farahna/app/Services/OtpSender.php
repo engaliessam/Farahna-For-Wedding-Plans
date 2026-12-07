@@ -51,6 +51,24 @@ class OtpSender
         return $this->verifyCode($this->phoneKey($phone, 'vendor-claim'), $code);
     }
 
+    /** Proves a new vendor controls the business phone they put on their application. */
+    public function sendVendorPhone(string $phone, string $channel = 'sms'): array
+    {
+        if (! in_array($channel, ['sms', 'whatsapp'], true)) {
+            throw new InvalidArgumentException('Unsupported OTP channel.');
+        }
+
+        return $this->issue(
+            $this->phoneKey($phone, 'vendor-phone'),
+            fn (string $code) => $this->dispatchPhone($phone, $code, $channel),
+        );
+    }
+
+    public function verifyVendorPhone(string $phone, string $code): bool
+    {
+        return $this->verifyCode($this->phoneKey($phone, 'vendor-phone'), $code);
+    }
+
     public function sendEmail(string $email): array
     {
         return $this->issue(

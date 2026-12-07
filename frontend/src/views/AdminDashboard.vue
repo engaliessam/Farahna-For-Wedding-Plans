@@ -4,14 +4,14 @@ import DashboardShell from '@/components/dashboard/DashboardShell.vue'
 import StatTile from '@/components/dashboard/StatTile.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import VendorsPanel from '@/components/dashboard/VendorsPanel.vue'
+import VendorApplicationsPanel from '@/components/dashboard/VendorApplicationsPanel.vue'
 import ModerationPanel from '@/components/dashboard/ModerationPanel.vue'
 import SupportPanel from '@/components/dashboard/SupportPanel.vue'
 import DisputesPanel from '@/components/dashboard/DisputesPanel.vue'
 import ReviewsCenter from '@/components/dashboard/ReviewsCenter.vue'
 import { statusColor } from '@/data/dashboard'
 import { getAdminDashboard, getFunnel } from '@/services/data'
-import { approveVendor, fetchAdminVendors, rejectVendor } from '@/services/trust'
-import { toast } from '@/lib/toast'
+import { fetchAdminVendors } from '@/services/trust'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -58,25 +58,6 @@ const chip = (s) => {
 }
 const vendorRowKey = (vendor, scope) => vendor.id ?? vendor.vendor_id
   ?? [scope, vendor.slug, vendor.reference, vendor.vendor, vendor.name, vendor.category, vendor.area].filter(Boolean).join(':')
-async function resolveOnboarding(o, action) {
-  try {
-    if (o.id && action === 'Approved') {
-      const rawThreshold = window.prompt('ROI threshold in EGP (0 starts commission immediately):', '0')
-      if (rawThreshold === null || Number.isNaN(Number(rawThreshold)) || Number(rawThreshold) < 0) return
-      const reason = window.prompt('Record the approval reason:', 'Identity and listing details verified')?.trim()
-      if (!reason || reason.length < 5) return
-      await approveVendor(o.id, { commission_rate: 10, roi_threshold: Number(rawThreshold), verification_status: 'verified', reason })
-    } else if (o.id && action === 'Rejected') {
-      const reason = window.prompt('Record the rejection reason:', '')?.trim()
-      if (!reason || reason.length < 10) return
-      await rejectVendor(o.id, reason)
-    }
-    admin.value.onboarding = admin.value.onboarding.filter((x) => x !== o)
-    toast(`${action} · ${o.name}`)
-  } catch (error) {
-    toast(error.response?.data?.message || `Could not update ${o.name}.`, 'error')
-  }
-}
 </script>
 
 <template>
@@ -134,34 +115,7 @@ async function resolveOnboarding(o, action) {
       </template>
 
       <!-- VENDOR ONBOARDING -->
-      <div v-else-if="active === 'Vendor onboarding'" class="rounded-md border border-line-200 bg-surface-100">
-        <div class="border-b border-line-200 px-5 py-3"><h3 class="text-h4 font-semibold text-ink-900">Vendor onboarding queue</h3></div>
-        <table class="w-full text-[14px]">
-          <thead class="text-[12px] uppercase tracking-wide text-ink-500">
-            <tr class="border-b border-line-200">
-              <th class="px-5 py-2 text-start font-semibold">Vendor</th>
-              <th class="px-5 py-2 text-start font-semibold">Category</th>
-              <th class="px-5 py-2 text-start font-semibold">Area</th>
-              <th class="px-5 py-2 text-start font-semibold">Submitted</th>
-              <th class="px-5 py-2 text-start font-semibold">Status</th>
-              <th class="px-5 py-2 text-end font-semibold">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="o in admin.onboarding" :key="vendorRowKey(o, 'onboarding')" class="border-b border-line-200 last:border-0">
-              <td class="px-5 py-3 font-medium text-ink-900">{{ o.name }}</td>
-              <td class="px-5 py-3 text-ink-500">{{ o.category }}</td>
-              <td class="px-5 py-3 text-ink-500">{{ o.area }}</td>
-              <td class="px-5 py-3 text-ink-500">{{ o.submitted }}</td>
-              <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(o.status)">{{ o.status }}</span></td>
-              <td class="px-5 py-3 text-end">
-                <button v-if="isAdmin" class="text-[13px] font-semibold text-success" @click="resolveOnboarding(o, 'Approved')">Approve</button>
-                <button class="ms-3 text-[13px] font-semibold text-danger" @click="resolveOnboarding(o, 'Rejected')">Reject</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <VendorApplicationsPanel v-else-if="active === 'Vendor onboarding'" @resolved="(id) => admin.onboarding = admin.onboarding.filter((x) => x.id !== id)" />
 
       <!-- VENDORS / MODERATION -->
       <VendorsPanel v-else-if="active === 'Vendors'" />

@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\ProtectedContactController;
 use App\Http\Controllers\Api\QuoteController;
 use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\SupportTicketController;
+use App\Http\Controllers\Api\VendorApplicationController;
 use App\Http\Controllers\Api\VendorCalendarController;
 use App\Http\Controllers\Api\VendorCatalogController;
 use App\Http\Controllers\Api\VendorConsoleController;
@@ -134,6 +135,10 @@ Route::prefix('v1')->group(function () {
 
             // ---- Vendor console (role: vendor) ----
             Route::prefix('vendor')->middleware('role:vendor')->group(function () {
+                Route::get('application', [VendorApplicationController::class, 'show']);
+                Route::post('application', [VendorApplicationController::class, 'store'])->middleware('throttle:10,1');
+                Route::put('application', [VendorApplicationController::class, 'update'])->middleware('throttle:20,1');
+                Route::post('application/phone-otp', [VendorApplicationController::class, 'requestPhoneOtp'])->middleware('throttle:5,1');
                 Route::get('overview', [VendorConsoleController::class, 'overview']);
                 Route::get('crm/calendar', [VendorCalendarController::class, 'index']);
                 Route::post('crm/availability', [VendorCalendarController::class, 'storeAvailability']);
@@ -184,6 +189,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('dashboard', [AdminController::class, 'dashboard'])->middleware('role:admin');
                 Route::get('funnel', [EventController::class, 'funnel'])->middleware('role:admin');
                 Route::get('vendors', [AdminController::class, 'vendors']);
+                Route::get('vendors/{vendor}/application', [AdminController::class, 'vendorApplication']);
+                Route::patch('vendors/{vendor}/sample', [AdminController::class, 'setSample'])->middleware('role:admin');
                 Route::patch('vendors/{vendor}/approve', [AdminController::class, 'approveVendor'])->middleware('role:admin');
                 Route::patch('vendors/{vendor}/reject', [AdminController::class, 'rejectVendor']);
                 Route::patch('vendors/{vendor}/feature', [AdminController::class, 'toggleFeature'])->middleware('role:admin');

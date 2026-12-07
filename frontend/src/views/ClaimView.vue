@@ -106,7 +106,7 @@ async function confirmClaim() {
 
       <div v-else-if="!rows.length" class="mt-6 rounded-md border border-dashed border-line-200 p-8 text-center text-ink-500">
         No unclaimed listings match. Try a different name, or
-        <RouterLink to="/dashboard" class="font-semibold text-primary-700">add a new listing</RouterLink>.
+        <RouterLink to="/join" class="font-semibold text-primary-700">add a new listing</RouterLink>.
       </div>
 
       <div v-else class="mt-6 space-y-3">

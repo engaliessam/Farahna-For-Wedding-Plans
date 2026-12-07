@@ -38,7 +38,10 @@ class VendorAiController extends Controller
             'tone' => ['sometimes', 'in:elegant,friendly'],
         ]);
 
-        return response()->json(['data' => $assistant->writeListing($request, $this->vendor($request), (string) ($data['highlights'] ?? ''), $data['tone'] ?? 'elegant')]);
+        // New vendors can use the writer while their application is still under review.
+        $vendor = Vendor::where('user_id', $request->user()->id)->whereIn('status', ['active', 'pending', 'rejected'])->firstOrFail();
+
+        return response()->json(['data' => $assistant->writeListing($request, $vendor, (string) ($data['highlights'] ?? ''), $data['tone'] ?? 'elegant')]);
     }
 
     /** GET /vendor/ai/insights */

@@ -11,12 +11,13 @@ class Vendor extends Model
 {
     use HasFactory, SoftDeletes;
 
-    protected $fillable = ['user_id', 'category_id', 'area_id', 'business_name', 'slug', 'tagline', 'description', 'logo_url', 'cover_image_url', 'address_line', 'latitude', 'longitude', 'phone', 'whatsapp', 'email', 'website', 'instagram', 'established_year', 'experience_years', 'status', 'verification_status', 'is_featured', 'min_price', 'max_price', 'currency', 'avg_rating', 'reviews_count', 'profile_completeness', 'published_at', 'source', 'external_id', 'scraped_at', 'claimed_at'];
+    protected $fillable = ['user_id', 'category_id', 'area_id', 'business_name', 'slug', 'tagline', 'description', 'logo_url', 'cover_image_url', 'address_line', 'latitude', 'longitude', 'phone', 'whatsapp', 'email', 'website', 'instagram', 'established_year', 'experience_years', 'status', 'verification_status', 'is_featured', 'is_sample', 'min_price', 'max_price', 'currency', 'avg_rating', 'reviews_count', 'profile_completeness', 'published_at', 'source', 'external_id', 'scraped_at', 'claimed_at'];
 
     protected function casts(): array
     {
         return [
             'is_featured' => 'boolean',
+            'is_sample' => 'boolean',
             'min_price' => 'decimal:2',
             'max_price' => 'decimal:2',
             'avg_rating' => 'decimal:2',
@@ -152,6 +153,7 @@ class Vendor extends Model
         return $query
             ->where('status', 'active')
             ->whereNotNull('published_at')
+            ->when(config('marketplace.hide_sample_vendors'), fn (Builder $q) => $q->where('is_sample', false))
             ->whereHas('area', fn (Builder $area) => $area
                 ->where('is_active', true)
                 ->whereHas('city', fn (Builder $city) => $city

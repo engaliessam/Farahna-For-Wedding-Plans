@@ -15,6 +15,7 @@ import DisputesPanel from '@/components/dashboard/DisputesPanel.vue'
 import ReviewsCenter from '@/components/dashboard/ReviewsCenter.vue'
 import InsightsPanel from '@/components/dashboard/InsightsPanel.vue'
 import { getVendorDashboard } from '@/services/data'
+import { fetchVendorApplication } from '@/services/trust'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
@@ -28,6 +29,16 @@ const emptyVendor = { name: '', slug: '', profile: null, kpis: [], inquiries: []
 const vendor = ref(emptyVendor)
 const loadError = ref('')
 onMounted(async () => {
+  // New vendors (no business yet, or still under review) belong on the sign-up page.
+  try {
+    const application = await fetchVendorApplication()
+    if (application.data?.status !== 'active') {
+      router.replace('/join')
+      return
+    }
+  } catch {
+    // Fall through: the overview call below reports the real problem.
+  }
   try {
     vendor.value = await getVendorDashboard()
   } catch (error) {
