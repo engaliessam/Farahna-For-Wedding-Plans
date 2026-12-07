@@ -42,8 +42,8 @@
   --tint-rose:  linear-gradient(150deg, #f5d6d9, #e9b9bf);
 
   /* ---- Typography ---- */
-  --font-display: "Cormorant Garamond", "Reem Kufi", Georgia, serif;
-  --font-body:    "Plus Jakarta Sans", "Tajawal", system-ui, sans-serif;
+  --font-display: "Cormorant Garamond", "Amiri", Georgia, serif;
+  --font-body:    "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
 
   --text-display: 3.2rem;    --lh-display: 3.4rem;   /* hero serif */
   --text-h1: 2.4rem;         --lh-h1: 2.7rem;
@@ -74,11 +74,12 @@
   --easing-standard: cubic-bezier(.2, 0, 0, 1);
 }
 
-/* Arabic typography: elegant Kufi display + Tajawal body */
+/* Arabic typography: Amiri (classic naskh) display + IBM Plex Sans Arabic body */
 [lang="ar"] {
-  --font-display: "Reem Kufi", "Tajawal", system-ui, sans-serif;
-  --font-body:    "Tajawal", system-ui, sans-serif;
+  --font-display: "Amiri", "IBM Plex Sans Arabic", serif;
+  --font-body:    "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
+[lang="ar"] h1, [lang="ar"] h2, [lang="ar"] h3, [lang="ar"] h4 { letter-spacing: 0; }
 
 /* RTL is driven by <html dir="rtl">; components use logical properties
    (margin-inline, padding-inline, inset-inline) so they mirror automatically. */

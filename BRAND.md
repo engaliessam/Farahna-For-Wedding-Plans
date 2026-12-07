@@ -34,7 +34,7 @@ Card placeholder tints (decorative): blush, sand, mauve, sage, rose gradients.
 
 - **Display / headings:** Cormorant Garamond (elegant high-contrast serif), weight 500–600.
 - **Body / UI:** Plus Jakarta Sans.
-- **Arabic:** Reem Kufi (display) + Tajawal (body), full RTL.
+- **Arabic:** Amiri (display) + IBM Plex Sans Arabic (body), full RTL.
 
 ## Shape & depth
 
