@@ -62,8 +62,9 @@ final class TransactionalOutbox
         ?int $recipientUserId = null,
         string $classification = 'optional',
         ?string $dedupeKey = null,
+        ?string $otpCode = null,
     ): OutboxMessage {
-        return $this->provider('whatsapp', $recipient, $message, null, $recipientUserId, $classification, $dedupeKey);
+        return $this->provider('whatsapp', $recipient, $message, null, $recipientUserId, $classification, $dedupeKey, $otpCode);
     }
 
     public function sms(
@@ -95,6 +96,7 @@ final class TransactionalOutbox
         ?int $recipientUserId,
         string $classification,
         ?string $dedupeKey,
+        ?string $otpCode = null,
     ): OutboxMessage {
         if (! in_array($classification, ['optional', 'transactional', 'security', 'legal'], true)) {
             throw new \InvalidArgumentException('Unsupported outbox message classification.');
@@ -107,6 +109,7 @@ final class TransactionalOutbox
             'subject' => $subject,
             'message' => $message,
             'classification' => $classification,
+            'otp_code' => $otpCode,
         ], static fn (mixed $value): bool => $value !== null), $dedupeKey);
     }
 

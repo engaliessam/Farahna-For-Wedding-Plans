@@ -6,6 +6,9 @@ use App\Jobs\ProcessOutboxMessage;
 use App\Jobs\SendWhatsAppMessage;
 use App\Models\OutboxMessage;
 use App\Services\Notifier;
+use App\Services\OutboundProvider;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -43,5 +46,37 @@ class OutboundNotificationTest extends TestCase
         });
 
         (new SendWhatsAppMessage('201001234567', 'Sensitive appeal token: secret-value'))->handle();
+    }
+
+    public function test_whatsapp_otp_uses_the_authentication_template_when_configured(): void
+    {
+        config()->set('services.whatsapp.token', 'test-token');
+        config()->set('services.whatsapp.phone_id', '12345');
+        config()->set('services.whatsapp.otp_template', 'farahna_otp');
+        config()->set('services.whatsapp.otp_template_language', 'ar');
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.1']]])]);
+
+        app(OutboundProvider::class)->whatsapp('+201001234567', 'Farahna code: 654321 (valid 5 minutes)', '654321');
+
+        Http::assertSent(function (Request $request): bool {
+            return $request['type'] === 'template'
+                && $request['template']['name'] === 'farahna_otp'
+                && $request['template']['language']['code'] === 'ar'
+                && $request['template']['components'][0]['parameters'][0]['text'] === '654321'
+                && $request['template']['components'][1]['parameters'][0]['text'] === '654321';
+        });
+    }
+
+    public function test_whatsapp_otp_falls_back_to_text_without_a_template(): void
+    {
+        config()->set('services.whatsapp.token', 'test-token');
+        config()->set('services.whatsapp.phone_id', '12345');
+        config()->set('services.whatsapp.otp_template', null);
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.1']]])]);
+
+        app(OutboundProvider::class)->whatsapp('+201001234567', 'Farahna code: 654321 (valid 5 minutes)', '654321');
+
+        Http::assertSent(fn (Request $request): bool => $request['type'] === 'text'
+            && $request['text']['body'] === 'Farahna code: 654321 (valid 5 minutes)');
     }
 }

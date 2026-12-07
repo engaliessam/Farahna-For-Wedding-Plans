@@ -10,7 +10,7 @@ use RuntimeException;
 
 final class OutboundProvider
 {
-    public function whatsapp(string $recipient, string $message): void
+    public function whatsapp(string $recipient, string $message, ?string $otpCode = null): void
     {
         $digits = preg_replace('/\D/', '', $recipient) ?? '';
         if (strlen($digits) < 10 || strlen($digits) > 15) {
@@ -32,12 +32,7 @@ final class OutboundProvider
 
         $response = $this->http($token)->post(
             'https://graph.facebook.com/'.$graphVersion.'/'.$phoneId.'/messages',
-            [
-                'messaging_product' => 'whatsapp',
-                'to' => $digits,
-                'type' => 'text',
-                'text' => ['body' => $message],
-            ],
+            $this->whatsappBody($digits, $message, $otpCode),
         );
         if ($response->failed()) {
             throw new RuntimeException('WhatsApp provider rejected the outbound message with HTTP '.$response->status().'.');
@@ -77,6 +72,36 @@ final class OutboundProvider
         }
 
         Mail::raw($message, fn ($mail) => $mail->to($recipient)->subject($subject));
+    }
+
+    /** @return array<string, mixed> */
+    private function whatsappBody(string $digits, string $message, ?string $otpCode): array
+    {
+        $template = (string) config('services.whatsapp.otp_template');
+        if ($otpCode === null || $template === '') {
+            return [
+                'messaging_product' => 'whatsapp',
+                'to' => $digits,
+                'type' => 'text',
+                'text' => ['body' => $message],
+            ];
+        }
+
+        // Meta authentication templates take the code as the body parameter and
+        // again for the copy-code button.
+        return [
+            'messaging_product' => 'whatsapp',
+            'to' => $digits,
+            'type' => 'template',
+            'template' => [
+                'name' => $template,
+                'language' => ['code' => (string) config('services.whatsapp.otp_template_language', 'en')],
+                'components' => [
+                    ['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $otpCode]]],
+                    ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => $otpCode]]],
+                ],
+            ],
+        ];
     }
 
     private function http(string $token): PendingRequest

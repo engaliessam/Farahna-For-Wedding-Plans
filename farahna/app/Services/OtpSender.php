@@ -202,7 +202,7 @@ class OtpSender
 
         $dedupeKey = 'otp-'.$channel.':'.hash('sha256', preg_replace('/\D/', '', $phone).'|'.$code);
         if ($channel === 'whatsapp') {
-            $this->outbox->whatsapp($phone, $text, classification: 'security', dedupeKey: $dedupeKey);
+            $this->outbox->whatsapp($phone, $text, classification: 'security', dedupeKey: $dedupeKey, otpCode: $code);
         } else {
             $this->outbox->sms($phone, $text, classification: 'security', dedupeKey: $dedupeKey);
         }

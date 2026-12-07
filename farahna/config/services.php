@@ -46,6 +46,10 @@ return [
         'token' => env('WHATSAPP_TOKEN'),
         'phone_id' => env('WHATSAPP_PHONE_ID'),
         'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v23.0'),
+        // Approved Meta "authentication" template used for one-time codes. Without it
+        // codes go out as plain text, which Meta only delivers inside a 24h window.
+        'otp_template' => env('WHATSAPP_OTP_TEMPLATE'),
+        'otp_template_language' => env('WHATSAPP_OTP_TEMPLATE_LANGUAGE', 'en'),
     ],
     'sms' => [
         'key' => env('SMS_GATEWAY_KEY'),

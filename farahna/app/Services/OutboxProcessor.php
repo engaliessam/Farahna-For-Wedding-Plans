@@ -68,7 +68,7 @@ final class OutboxProcessor
         }
 
         match ($channel) {
-            'whatsapp' => $this->providers->whatsapp((string) $payload['recipient'], (string) $payload['message']),
+            'whatsapp' => $this->providers->whatsapp((string) $payload['recipient'], (string) $payload['message'], isset($payload['otp_code']) ? (string) $payload['otp_code'] : null),
             'sms' => $this->providers->sms((string) $payload['recipient'], (string) $payload['message']),
             'email' => $this->providers->email((string) $payload['recipient'], (string) ($payload['subject'] ?? 'Farahna notification'), (string) $payload['message']),
             default => throw new RuntimeException('Unsupported provider channel: '.$channel),
