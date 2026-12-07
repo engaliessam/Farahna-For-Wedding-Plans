@@ -20,6 +20,8 @@ const cols = [
     [['For vendors', 'للموردين'], '/for-vendors'],
     [['Help', 'المساعدة'], '/help'],
     [['Contact', 'تواصلي معانا'], '/contact'],
+    [['Privacy Policy', 'سياسة الخصوصية'], '/privacy'],
+    [['Terms of Use', 'شروط الاستخدام'], '/terms'],
   ] },
 ]
 </script>
@@ -40,6 +42,10 @@ const cols = [
         </ul>
       </div>
     </div>
-    <div class="border-t border-white/10 px-4 py-4 text-center text-[12px] text-primary-100">© 2026 Farahna · فرحنا</div>
+    <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-white/10 px-4 py-4 text-center text-[12px] text-primary-100">
+      <span>© 2026 Farahna · فرحنا</span>
+      <RouterLink to="/privacy" class="hover:text-white hover:underline">{{ L('Privacy', 'الخصوصية') }}</RouterLink>
+      <RouterLink to="/terms" class="hover:text-white hover:underline">{{ L('Terms', 'الشروط') }}</RouterLink>
+    </div>
   </footer>
 </template>

@@ -39,6 +39,9 @@ class AuthController extends Controller
             'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()],
             'locale' => ['sometimes', 'in:ar,en'],
             'role' => ['sometimes', 'in:customer,vendor'],
+            'accept_terms' => ['accepted'],
+        ], [
+            'accept_terms.accepted' => 'Please accept the Terms of Use to continue.',
         ]);
 
         try {
@@ -51,6 +54,10 @@ class AuthController extends Controller
                     'locale' => $data['locale'] ?? 'ar',
                     'role' => $data['role'] ?? 'customer',
                 ]);
+                $user->forceFill([
+                    'terms_accepted_at' => now(),
+                    'terms_version' => config('legal.version'),
+                ])->save();
 
                 return [$user, $otp->sendEmail($user->email)];
             });
@@ -196,6 +203,7 @@ class AuthController extends Controller
             'code' => ['required', 'string', 'regex:/^\d{6}$/'],
             'name' => ['sometimes', 'string', 'max:150'],
             'device_name' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'accept_terms' => ['sometimes', 'boolean'],
         ]);
 
         if (! $otp->verify($data['phone'], $data['code'])) {
@@ -208,11 +216,23 @@ class AuthController extends Controller
                 ['name' => $data['name'] ?? 'Guest', 'role' => 'customer', 'locale' => 'ar'],
             );
 
+            if ($user->wasRecentlyCreated && ($data['accept_terms'] ?? false)) {
+                // Phone sign-up shows "by continuing you agree" next to the send button.
+                $user->forceFill([
+                    'terms_accepted_at' => now(),
+                    'terms_version' => config('legal.version'),
+                ]);
+            }
+
             if ($user->status === 'active') {
                 $user->forceFill([
                     'phone_verified_at' => $user->phone_verified_at ?? now(),
                     'last_login_at' => now(),
-                ])->save();
+                ]);
+            }
+
+            if ($user->isDirty()) {
+                $user->save();
             }
 
             return $user;

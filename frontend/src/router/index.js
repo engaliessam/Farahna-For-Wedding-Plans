@@ -13,6 +13,7 @@ const routes = [
   { path: '/dashboard', name: 'vendor-dashboard', component: () => import('@/views/VendorDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['vendor'] } },
   { path: '/admin', name: 'admin', component: () => import('@/views/AdminDashboard.vue'), meta: { bare: true, requiresAuth: true, roles: ['admin', 'pr_agent'] } },
   { path: '/:page(about|for-vendors|help|contact)', name: 'info', component: () => import('@/views/InfoView.vue') },
+  { path: '/:doc(privacy|terms)', name: 'legal', component: () => import('@/views/LegalView.vue') },
   { path: '/favorites', redirect: { path: '/account', query: { section: 'favourites' } } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') },
 ]

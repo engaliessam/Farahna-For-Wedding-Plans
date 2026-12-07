@@ -37,6 +37,7 @@ const form = reactive({
   password: '',
   passwordConfirmation: '',
   role: route.query.role === 'vendor' ? 'vendor' : 'customer',
+  acceptTerms: false,
 })
 const pending = reactive({ name: '', role: 'customer' })
 const otp = reactive({
@@ -115,6 +116,7 @@ function validateCredentials() {
   if (!isEmail(form.email.trim())) errors.email = 'Enter a valid email address.'
   if (form.phone.trim() && !isPhone(form.phone)) errors.phone = 'Enter a valid phone number.'
   validatePassword(form.password, form.passwordConfirmation)
+  if (!form.acceptTerms) errors.accept_terms = L('Please accept the Terms of Use to continue.', 'من فضلك وافقي على شروط الاستخدام للمتابعة.')
 
   return Object.keys(errors).length === 0
 }
@@ -208,6 +210,7 @@ async function submit() {
       password: form.password,
       password_confirmation: form.passwordConfirmation,
       role: form.role,
+      accept_terms: form.acceptTerms,
     })
     emailOtp.devCode = developmentCode(response)
     emailOtp.info = emailOtp.devCode
@@ -362,6 +365,7 @@ async function verifyOtp() {
   try {
     const response = await authOtpVerify({
       phone: otp.phone,
+      accept_terms: true,
       code: otp.code,
       device_name: deviceName(),
     })
@@ -521,6 +525,14 @@ async function demoLogin(role) {
           </div>
         </div>
 
+        <div v-if="mode === 'register'">
+          <label class="flex items-start gap-2 text-[13px] text-ink-700">
+            <input id="auth-accept-terms" v-model="form.acceptTerms" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-primary-700" />
+            <span>{{ L('I agree to the', 'أوافق على') }} <RouterLink to="/terms" target="_blank" class="font-semibold text-primary-700 underline">{{ L('Terms of Use', 'شروط الاستخدام') }}</RouterLink> {{ L('and have read the', 'واطّلعت على') }} <RouterLink to="/privacy" target="_blank" class="font-semibold text-primary-700 underline">{{ L('Privacy Policy', 'سياسة الخصوصية') }}</RouterLink>.</span>
+          </label>
+          <p v-if="errors.accept_terms" class="mt-1 text-[12px] text-danger">{{ errors.accept_terms }}</p>
+        </div>
+
         <button v-if="mode === 'signin'" type="button" class="block w-full text-end text-[12px] font-semibold text-primary-700 hover:text-primary-900" @click="openForgotPassword">{{ L('Forgot password?', 'نسيتي كلمة السر؟') }}</button>
         <BaseButton type="submit" block :loading="loading">{{ mode === 'signin' ? L('Sign in', 'تسجيل الدخول') : L('Create account', 'إنشاء الحساب') }}</BaseButton>
         <button type="button" class="block w-full pt-1 text-center text-[13px] font-semibold text-primary-700 hover:text-primary-900" @click="switchMode('phone')">{{ L('Sign in with phone (OTP) instead', 'الدخول بكود على الموبايل') }}</button>
@@ -536,6 +548,7 @@ async function demoLogin(role) {
             <button type="button" @click="otp.channel = 'whatsapp'" :class="['rounded-sm border py-2 text-[13px] font-semibold', otp.channel === 'whatsapp' ? 'border-primary-700 bg-primary-50 text-primary-700' : 'border-line-200 text-ink-500']">WhatsApp</button>
           </div>
           <BaseButton type="button" block class="mt-3" :loading="otp.sending" @click="requestOtp">{{ L('Send code', 'ابعتي الكود') }}</BaseButton>
+          <p class="mt-2 text-center text-[12px] text-ink-500">{{ L('By continuing you agree to the', 'بالمتابعة أنتِ موافقة على') }} <RouterLink to="/terms" target="_blank" class="font-semibold text-primary-700 underline">{{ L('Terms of Use', 'شروط الاستخدام') }}</RouterLink> {{ L('and', 'و') }} <RouterLink to="/privacy" target="_blank" class="font-semibold text-primary-700 underline">{{ L('Privacy Policy', 'سياسة الخصوصية') }}</RouterLink>.</p>
         </div>
 
         <div v-else class="space-y-3">

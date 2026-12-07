@@ -38,6 +38,26 @@ class AuthSecurityTest extends TestCase
             ->get('/_auth-test/verified', fn () => response()->json(['ok' => true]));
     }
 
+    public function test_registration_requires_accepting_the_terms_and_records_the_version(): void
+    {
+        $payload = [
+            'name' => 'Terms Customer',
+            'email' => 'terms@example.com',
+            'password' => 'CorrectHorse1',
+            'password_confirmation' => 'CorrectHorse1',
+        ];
+
+        $this->postJson('/api/v1/auth/register', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('accept_terms');
+
+        $this->postJson('/api/v1/auth/register', $payload + ['accept_terms' => true])->assertCreated();
+
+        $user = \App\Models\User::where('email', 'terms@example.com')->firstOrFail();
+        $this->assertNotNull($user->terms_accepted_at);
+        $this->assertSame(config('legal.version'), $user->terms_version);
+    }
+
     public function test_registration_verification_and_me_use_a_safe_explicit_user_shape(): void
     {
         $registration = $this->postJson('/api/v1/auth/register', [
@@ -47,6 +67,7 @@ class AuthSecurityTest extends TestCase
             'password' => 'CorrectHorse1',
             'password_confirmation' => 'CorrectHorse1',
             'role' => 'customer',
+            'accept_terms' => true,
         ])->assertCreated()
             ->assertJsonPath('data.email', 'customer@example.com')
             ->assertJsonPath('data.email_verified', false)

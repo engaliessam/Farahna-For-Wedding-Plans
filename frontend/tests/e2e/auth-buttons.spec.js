@@ -39,6 +39,7 @@ test('registration, email verification, logout, password recovery, and new passw
   await page.getByLabel(/Phone/).fill(identity.phone)
   await page.getByLabel('Password', { exact: true }).fill(originalPassword)
   await page.getByLabel('Confirm password').fill(originalPassword)
+  await page.locator('#auth-accept-terms').check()
 
   const registrationPromise = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/register'))
   await page.getByRole('button', { name: 'Create account', exact: true }).last().click()
