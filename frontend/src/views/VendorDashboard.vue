@@ -17,13 +17,16 @@ import InsightsPanel from '@/components/dashboard/InsightsPanel.vue'
 import { getVendorDashboard } from '@/services/data'
 import { fetchVendorApplication } from '@/services/trust'
 import { useRouter } from 'vue-router'
+import { useL } from '@/i18n'
+import { statusLabel } from '@/lib/labels'
 
 const router = useRouter()
+const L = useL()
 
 const nav = [
-  { label: 'Overview', active: true }, { label: 'Insights', key: 'insights' }, { label: 'Profile' }, { label: 'Media' },
-  { label: 'Packages & services' }, { label: 'CRM calendar' }, { label: 'Inquiries' },
-  { label: 'Bookings', key: 'bookings' }, { label: 'Messages', key: 'messages' }, { label: 'Disputes', key: 'disputes' }, { label: 'Reviews' }, { label: 'Billing & commission', key: 'billing' }, { label: 'Support', key: 'support' },
+  { label: 'Overview', labelAr: 'نظرة عامة', active: true }, { label: 'Insights', labelAr: 'الأداء', key: 'insights' }, { label: 'Profile', labelAr: 'الصفحة' }, { label: 'Media', labelAr: 'الصور' },
+  { label: 'Packages & services', labelAr: 'الباقات والخدمات' }, { label: 'CRM calendar', labelAr: 'المواعيد' }, { label: 'Inquiries', labelAr: 'الاستفسارات' },
+  { label: 'Bookings', labelAr: 'الحجوزات', key: 'bookings' }, { label: 'Messages', labelAr: 'الرسائل', key: 'messages' }, { label: 'Disputes', labelAr: 'النزاعات', key: 'disputes' }, { label: 'Reviews', labelAr: 'التقييمات' }, { label: 'Billing & commission', labelAr: 'الاشتراك والعمولة', key: 'billing' }, { label: 'Support', labelAr: 'المساعدة', key: 'support' },
 ]
 const emptyVendor = { name: '', slug: '', profile: null, kpis: [], inquiries: [], roi: { active: false }, subscription: null, protected_finance: null, commission: [] }
 const vendor = ref(emptyVendor)
@@ -42,12 +45,12 @@ onMounted(async () => {
   try {
     vendor.value = await getVendorDashboard()
   } catch (error) {
-    loadError.value = error.response?.data?.message || 'Vendor dashboard data is temporarily unavailable.'
+    loadError.value = error.response?.data?.message || L('Vendor dashboard data is temporarily unavailable.', 'بيانات لوحة التحكم مش متاحة دلوقتي.')
   }
 })
 
 const commissionRate = computed(() => vendor.value.subscription?.commission_rate ?? 10)
-const fmt = (n) => Number(n).toLocaleString()
+const fmt = (n) => Number(n).toLocaleString(L('en-GB', 'ar-EG'))
 const chip = (status) => ['accepted', 'converted'].includes(status)
   ? { color: 'var(--avail-available-fg)', background: 'var(--avail-available-bg)' }
   : ['declined', 'closed'].includes(status)
@@ -62,7 +65,7 @@ const profileUpdated = (profile) => {
 </script>
 
 <template>
-  <DashboardShell role="Vendor console" :nav="nav">
+  <DashboardShell role="Vendor console" role-ar="لوحة المورّد" :nav="nav">
     <template #default="{ active }">
 
       <!-- OVERVIEW -->
@@ -72,8 +75,8 @@ const profileUpdated = (profile) => {
 
         <RouterLink to="/claim"
           class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary-100 bg-primary-050 p-4">
-          <span class="text-[14px] text-ink-700">Already on Farahna from our directory? <span class="font-semibold text-primary-700">Claim your business</span> to manage it.</span>
-          <span class="rounded-pill bg-primary-700 px-4 py-1.5 text-[13px] font-semibold text-white">Claim a listing →</span>
+          <span class="text-[14px] text-ink-700">{{ L('Already listed on Farahna?', 'نشاطك موجود على فرحنا؟') }} <span class="font-semibold text-primary-700">{{ L('Claim your business', 'استلم صفحتك') }}</span> {{ L('to manage it.', 'علشان تديرها.') }}</span>
+          <span class="rounded-pill bg-primary-700 px-4 py-1.5 text-[13px] font-semibold text-white">{{ L('Claim a listing →', 'استلم صفحة ←') }}</span>
         </RouterLink>
 
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -82,31 +85,32 @@ const profileUpdated = (profile) => {
 
         <div class="mt-6 rounded-md border border-line-200 bg-surface-100 p-5">
           <div class="flex items-center justify-between">
-            <h3 class="text-h4 font-semibold text-ink-900">{{ vendor.subscription?.name || 'Starter' }} plan</h3>
+            <h3 class="text-h4 font-semibold text-ink-900">{{ L('Plan:', 'الباقة:') }} {{ vendor.subscription?.name || L('Starter', 'البداية') }}</h3>
             <span class="rounded-pill px-3 py-1 text-[12px] font-semibold"
               :style="vendor.roi.active ? { color: 'var(--avail-available-fg)', background: 'var(--avail-available-bg)' } : { color: 'var(--avail-limited-fg)', background: 'var(--avail-limited-bg)' }">
-              {{ commissionRate }}% confirmed-booking commission
+              {{ L(`${commissionRate}% commission on confirmed bookings`, `عمولة ${commissionRate}% على الحجوزات المؤكدة`) }}
             </span>
           </div>
           <p class="mt-2 text-[13px] text-ink-500">
-            No enquiry fee. Commission is recorded only after a protected payment succeeds.
-            <span v-if="vendor.protected_finance">Pending payout: EGP {{ fmt(vendor.protected_finance.pending_payout) }}.</span>
+            {{ L('No fee per inquiry. Commission is only recorded after a protected payment succeeds.', 'مفيش رسوم على الاستفسار. العمولة بتتحسب بس بعد ما الدفع المحمي ينجح.') }}
+            <span v-if="vendor.protected_finance">{{ L('Pending payout:', 'مستحقات في الطريق:') }} {{ fmt(vendor.protected_finance.pending_payout) }} {{ L('EGP', 'ج.م') }}.</span>
           </p>
         </div>
 
         <div class="mt-6 rounded-md border border-line-200 bg-surface-100">
           <div class="flex items-center justify-between border-b border-line-200 px-5 py-3">
-            <h3 class="text-h4 font-semibold text-ink-900">Recent inquiries</h3>
-            <button class="text-[13px] font-semibold text-primary-700" @click="viewAll">View all</button>
+            <h3 class="text-h4 font-semibold text-ink-900">{{ L('Recent inquiries', 'آخر الاستفسارات') }}</h3>
+            <button class="text-[13px] font-semibold text-primary-700" @click="viewAll">{{ L('View all', 'عرض الكل') }}</button>
           </div>
-          <table class="w-full text-[14px]">
+          <p v-if="!(vendor.inquiries || []).length" class="px-5 py-8 text-center text-[14px] text-ink-500">{{ L('No inquiries yet. Couples who contact you will show up here.', 'لسه مفيش استفسارات. العرسان اللي هيتواصلوا معاك هيظهروا هنا.') }}</p>
+          <div v-else class="overflow-x-auto"><table class="w-full min-w-[40rem] text-[14px]">
             <thead class="text-[12px] uppercase tracking-wide text-ink-500">
               <tr class="border-b border-line-200">
-                <th class="px-5 py-2 text-start font-semibold">Reference</th>
-                <th class="px-5 py-2 text-start font-semibold">Customer</th>
-                <th class="px-5 py-2 text-start font-semibold">Event date</th>
-                <th class="px-5 py-2 text-start font-semibold">Guests</th>
-                <th class="px-5 py-2 text-start font-semibold">Status</th>
+                <th class="px-5 py-2 text-start font-semibold">{{ L('Reference', 'الرقم') }}</th>
+                <th class="px-5 py-2 text-start font-semibold">{{ L('Customer', 'العميل') }}</th>
+                <th class="px-5 py-2 text-start font-semibold">{{ L('Event date', 'تاريخ المناسبة') }}</th>
+                <th class="px-5 py-2 text-start font-semibold">{{ L('Guests', 'المعازيم') }}</th>
+                <th class="px-5 py-2 text-start font-semibold">{{ L('Status', 'الحالة') }}</th>
                 <th class="px-5 py-2"></th>
               </tr>
             </thead>
@@ -114,13 +118,13 @@ const profileUpdated = (profile) => {
               <tr v-for="i in vendor.inquiries || []" :key="i.ref" class="border-b border-line-200 last:border-0">
                 <td class="px-5 py-3 font-medium text-ink-700">{{ i.ref }}</td>
                 <td class="px-5 py-3 text-ink-900">{{ i.customer }}</td>
-                <td class="px-5 py-3 text-ink-500">{{ i.date }} · {{ i.type }}</td>
+                <td class="px-5 py-3 text-ink-500">{{ i.date }} · {{ statusLabel(i.type, L('en', 'ar')) }}</td>
                 <td class="px-5 py-3 text-ink-500">{{ i.guests }}</td>
-                <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(i.status)">{{ i.status }}</span></td>
-                <td class="px-5 py-3"><button class="text-[13px] font-semibold text-primary-700" @click="viewAll">Open</button></td>
+                <td class="px-5 py-3"><span class="rounded-pill px-2.5 py-1 text-[12px] font-semibold capitalize" :style="chip(i.status)">{{ statusLabel(i.status, L('en', 'ar')) }}</span></td>
+                <td class="px-5 py-3"><button class="text-[13px] font-semibold text-primary-700" @click="viewAll">{{ L('Open', 'فتح') }}</button></td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
       </template>
 

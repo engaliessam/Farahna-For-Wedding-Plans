@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import RatingStars from '@/components/ui/RatingStars.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import { useL } from '@/i18n'
+const L = useL()
 const props = defineProps({ vendor: { type: Object, required: true } })
 const drafts = ref({})
 </script>
@@ -17,11 +19,11 @@ const drafts = ref({})
       <p class="mt-1 text-[14px] text-ink-500">{{ r.comment }}</p>
 
       <div v-if="r.reply" class="mt-3 rounded-sm bg-primary-50 p-3 text-[13px] text-ink-700">
-        <span class="font-semibold text-primary-700">Your reply:</span> {{ r.reply }}
+        <span class="font-semibold text-primary-700">{{ L('Your reply:', 'ردّك:') }}</span> {{ r.reply }}
       </div>
       <div v-else class="mt-3 flex gap-2">
-        <input v-model="drafts[r.id]" placeholder="Write a public reply…" class="flex-1 rounded-sm border border-line-200 px-3 py-2 text-[14px]" />
-        <BaseButton size="sm" @click="r.reply = drafts[r.id]">Reply</BaseButton>
+        <input v-model="drafts[r.id]" :placeholder="L('Write a public reply…', 'اكتب رد علني…')" class="flex-1 rounded-sm border border-line-200 px-3 py-2 text-[14px]" />
+        <BaseButton size="sm" @click="r.reply = drafts[r.id]">{{ L('Reply', 'ردّ') }}</BaseButton>
       </div>
     </div>
   </div>

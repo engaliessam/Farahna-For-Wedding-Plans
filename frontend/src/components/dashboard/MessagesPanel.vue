@@ -2,10 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useL } from '@/i18n'
+import { statusLabel } from '@/lib/labels'
 import { getConversations, getConversationMessages, markConversationRead, sendConversationMessage } from '@/services/data'
 
 const route = useRoute()
 const auth = useAuthStore()
+const L = useL()
+const isAr = () => L(false, true)
 const conversations = ref([])
 const selectedId = ref(null)
 const messages = ref([])
@@ -32,24 +36,24 @@ let stopped = false
 const selected = computed(() => conversations.value.find((item) => item.id === selectedId.value))
 
 function conversationName(item) {
-  return item.other_participant?.name || item.participants?.find((person) => person.id !== auth.user?.id)?.name || 'Booking conversation'
+  return item.other_participant?.name || item.participants?.find((person) => person.id !== auth.user?.id)?.name || L('Booking conversation', 'محادثة الحجز')
 }
 
 function preview(item) {
-  const body = item.latest_message?.body || 'No messages yet'
+  const body = item.latest_message?.body || L('No messages yet', 'لسه مفيش رسايل')
   return body.length > 58 ? `${body.slice(0, 58)}…` : body
 }
 
 function timestamp(value) {
   if (!value) return ''
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
+  return new Intl.DateTimeFormat(isAr() ? 'ar-EG' : 'en-GB', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 }
 
 function errorMessage(exception, fallback) {
   const validation = Object.values(exception.response?.data?.errors || {}).flat().find(Boolean)
   if (validation) return validation
-  if (exception.response?.status === 429) return 'Too many requests. Please wait a moment and try again.'
-  if (!exception.response) return 'Farahna could not be reached. Check your connection and try again.'
+  if (exception.response?.status === 429) return L('Too many requests. Please wait a moment and try again.', 'طلبات كتير. استني لحظة وجرّبي تاني.')
+  if (!exception.response) return L('Farahna could not be reached. Check your connection and try again.', 'مقدرناش نوصل لفرحنا. اتأكدي من النت وجرّبي تاني.')
   return exception.response?.data?.message || fallback
 }
 
@@ -88,7 +92,7 @@ async function loadConversations({ keepSelection = true, append = false, silent 
     }
     if (!silent) error.value = ''
   } catch (exception) {
-    if (!silent || !conversations.value.length) error.value = errorMessage(exception, 'Messages could not be loaded. Please try again.')
+    if (!silent || !conversations.value.length) error.value = errorMessage(exception, L('Messages could not be loaded. Please try again.', 'مقدرناش نحمّل الرسايل. جرّبي تاني.'))
   } finally {
     if (append) loadingMoreConversations.value = false
     else if (!silent) loading.value = false
@@ -152,14 +156,14 @@ async function loadMessages({ older = false, silent = false } = {}) {
     try {
       await advanceReadCursor(conversationId)
     } catch (exception) {
-      readError = errorMessage(exception, 'Messages loaded, but their read status could not be updated.')
+      readError = errorMessage(exception, L('Messages loaded, but their read status could not be updated.', 'الرسايل اتحمّلت بس مقدرناش نعلّمها كمقروءة.'))
     }
     await nextTick()
     if (messageList.value && older) messageList.value.scrollTop = messageList.value.scrollHeight - previousHeight
     else if (messageList.value && (wasNearBottom || activeMessageConversation !== conversationId)) messageList.value.scrollTop = messageList.value.scrollHeight
     if (!silent) error.value = readError
   } catch (exception) {
-    if (!silent) error.value = errorMessage(exception, 'This conversation could not be opened.')
+    if (!silent) error.value = errorMessage(exception, L('This conversation could not be opened.', 'مقدرناش نفتح المحادثة دي.'))
   } finally {
     if (older) loadingOlderMessages.value = false
     else if (!silent) loadingMessages.value = false
@@ -209,7 +213,7 @@ async function send() {
   } catch (exception) {
     retryPayload = { conversation_id: conversationId, ...payload }
     draft.value = body
-    error.value = errorMessage(exception, 'Your message was not sent. Please retry.')
+    error.value = errorMessage(exception, L('Your message was not sent. Please retry.', 'الرسالة متبعتتش. جرّبي تاني.'))
   } finally {
     sending.value = false
   }
@@ -262,11 +266,11 @@ onBeforeUnmount(() => {
     <div class="grid min-h-[34rem] md:grid-cols-[19rem_1fr]">
       <aside class="border-b border-line-200 md:border-b-0 md:border-e">
         <header class="border-b border-line-200 px-4 py-3">
-          <h2 class="text-h4 font-semibold text-ink-900">Messages</h2>
-          <p class="mt-0.5 text-xs text-ink-500">Protected booking conversations</p>
+          <h2 class="text-h4 font-semibold text-ink-900">{{ L('Messages', 'الرسائل') }}</h2>
+          <p class="mt-0.5 text-xs text-ink-500">{{ L('Conversations about your protected bookings', 'محادثات حجوزاتك المحمية') }}</p>
         </header>
-        <p v-if="loading" class="p-5 text-sm text-ink-500">Loading conversations…</p>
-        <p v-else-if="!conversations.length" class="p-5 text-sm leading-6 text-ink-500">Your conversations will appear after a protected booking is confirmed.</p>
+        <p v-if="loading" class="p-5 text-sm text-ink-500">{{ L('Loading conversations…', 'بنحمّل المحادثات…') }}</p>
+        <p v-else-if="!conversations.length" class="p-5 text-sm leading-6 text-ink-500">{{ L('Your conversations will appear after a protected booking is confirmed.', 'المحادثات بتظهر هنا بعد ما الحجز المحمي يتأكد.') }}</p>
         <button v-for="item in conversations" :key="item.id" type="button" class="block w-full border-b border-line-200 p-4 text-start hover:bg-primary-050" :class="selectedId === item.id ? 'bg-primary-050' : ''" @click="selectConversation(item.id)">
           <span class="flex items-start justify-between gap-3">
             <strong class="truncate text-sm text-ink-900">{{ conversationName(item) }}</strong>
@@ -275,20 +279,20 @@ onBeforeUnmount(() => {
           <span class="mt-1 block truncate text-xs text-ink-500">{{ item.booking?.reference }} · {{ preview(item) }}</span>
         </button>
         <button v-if="conversationNextCursor" type="button" class="block w-full border-b border-line-200 px-4 py-3 text-sm font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreConversations" @click="loadMoreConversations">
-          {{ loadingMoreConversations ? 'Loading…' : 'Load more conversations' }}
+          {{ loadingMoreConversations ? L('Loading…', 'بنحمّل…') : L('Load more conversations', 'محادثات أكتر') }}
         </button>
       </aside>
 
       <div v-if="selected" class="flex min-h-[34rem] min-w-0 flex-col">
         <header class="border-b border-line-200 px-5 py-3">
           <h3 class="font-semibold text-ink-900">{{ conversationName(selected) }}</h3>
-          <p class="text-xs text-ink-500">{{ selected.booking?.reference }} · {{ selected.booking?.status }}</p>
+          <p class="text-xs text-ink-500"><span dir="ltr">{{ selected.booking?.reference }}</span> · {{ statusLabel(selected.booking?.status, L('en', 'ar')) }}</p>
         </header>
         <div ref="messageList" class="flex-1 space-y-3 overflow-y-auto bg-surface-50 p-5">
           <button v-if="messageNextCursor" type="button" class="mx-auto block rounded-sm border border-line-200 bg-surface-100 px-4 py-2 text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingOlderMessages" @click="loadOlderMessages">
-            {{ loadingOlderMessages ? 'Loading…' : 'Load earlier messages' }}
+            {{ loadingOlderMessages ? L('Loading…', 'بنحمّل…') : L('Load earlier messages', 'رسايل أقدم') }}
           </button>
-          <p v-if="loadingMessages" class="py-6 text-center text-sm text-ink-500">Loading messages…</p>
+          <p v-if="loadingMessages" class="py-6 text-center text-sm text-ink-500">{{ L('Loading messages…', 'بنحمّل الرسايل…') }}</p>
           <div v-for="message in messages" :key="message.id" class="flex" :class="message.sender_id === auth.user?.id ? 'justify-end' : 'justify-start'">
             <div class="max-w-[80%] rounded-md px-4 py-2.5" :class="message.sender_id === auth.user?.id ? 'bg-primary-700 text-white' : 'border border-line-200 bg-surface-100 text-ink-900'">
               <p class="whitespace-pre-wrap text-sm leading-6">{{ message.body }}</p>
@@ -297,11 +301,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <form class="flex gap-3 border-t border-line-200 p-4" @submit.prevent="send">
-          <textarea v-model="draft" rows="1" maxlength="4000" class="min-h-11 flex-1 resize-none rounded-sm border border-line-200 bg-surface-100 px-3 py-2.5 text-sm outline-none focus:border-primary-500" placeholder="Write a message…" @keydown.enter.exact.prevent="send" />
-          <button type="submit" class="rounded-sm bg-primary-700 px-5 text-sm font-semibold text-white hover:bg-primary-900 disabled:opacity-50" :disabled="!draft.trim() || sending">{{ sending ? 'Sending…' : 'Send' }}</button>
+          <textarea v-model="draft" rows="1" maxlength="4000" class="min-h-11 flex-1 resize-none rounded-sm border border-line-200 bg-surface-100 px-3 py-2.5 text-sm outline-none focus:border-primary-500" :placeholder="L('Write a message…', 'اكتبي رسالة…')" @keydown.enter.exact.prevent="send" />
+          <button type="submit" class="rounded-sm bg-primary-700 px-5 text-sm font-semibold text-white hover:bg-primary-900 disabled:opacity-50" :disabled="!draft.trim() || sending">{{ sending ? L('Sending…', 'بنبعت…') : L('Send', 'ابعتي') }}</button>
         </form>
       </div>
-      <div v-else class="grid min-h-[22rem] place-items-center p-8 text-center text-sm text-ink-500">Select a conversation to start messaging.</div>
+      <div v-else class="grid min-h-[22rem] place-items-center p-8 text-center text-sm text-ink-500">{{ L('Select a conversation to start messaging.', 'اختاري محادثة علشان تبدئي.') }}</div>
     </div>
   </section>
 </template>

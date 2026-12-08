@@ -2,10 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useL } from '@/i18n'
+import { statusLabel } from '@/lib/labels'
 import { createSupportTicket, getSupportTicket, getSupportTickets, replySupportTicket, updateSupportTicket } from '@/services/data'
 
 const route = useRoute()
 const auth = useAuthStore()
+const L = useL()
 const isStaff = computed(() => auth.hasCapabilities('support.manage'))
 const tickets = ref([])
 const selected = ref(null)
@@ -32,18 +35,18 @@ const priorities = ['low', 'normal', 'high', 'urgent']
 const categories = ['account', 'vendor', 'booking', 'payment', 'safety', 'other']
 
 function label(value) {
-  return value?.replaceAll('_', ' ') || ''
+  return value ? statusLabel(value, L('en', 'ar')) : ''
 }
 
 function date(value) {
-  return value ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : ''
+  return value ? new Intl.DateTimeFormat(L('en-GB', 'ar-EG'), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : ''
 }
 
 function errorMessage(exception, fallback) {
   const validation = Object.values(exception.response?.data?.errors || {}).flat().find(Boolean)
   if (validation) return validation
-  if (exception.response?.status === 429) return 'Too many support requests. Please wait a moment and retry.'
-  if (!exception.response) return 'Farahna could not be reached. Check your connection and try again.'
+  if (exception.response?.status === 429) return L('Too many support requests. Please wait a moment and retry.', 'طلبات كتير. استني لحظة وجرّبي تاني.')
+  if (!exception.response) return L('Farahna could not be reached. Check your connection and try again.', 'مقدرناش نوصل لفرحنا. اتأكدي من النت وجرّبي تاني.')
   return exception.response?.data?.message || fallback
 }
 
@@ -77,7 +80,7 @@ async function loadTickets({ selectFirst = true, append = false } = {}) {
       }
     }
   } catch (exception) {
-    error.value = errorMessage(exception, 'Support tickets could not be loaded.')
+    error.value = errorMessage(exception, L('Support tickets could not be loaded.', 'مقدرناش نحمّل الطلبات.'))
   } finally {
     if (append) loadingMoreTickets.value = false
     else loading.value = false
@@ -102,7 +105,7 @@ async function openTicket(ticket, { append = false } = {}) {
       : (response.comments || [])
     commentNextCursor.value = response.comments_next_cursor || null
   } catch (exception) {
-    error.value = errorMessage(exception, 'This ticket could not be opened.')
+    error.value = errorMessage(exception, L('This ticket could not be opened.', 'مقدرناش نفتح الطلب.'))
   } finally {
     if (append) loadingMoreComments.value = false
     else loadingTicket.value = false
@@ -128,7 +131,7 @@ async function createTicket() {
     await loadTickets({ selectFirst: false })
     await openTicket(ticket)
   } catch (exception) {
-    error.value = errorMessage(exception, 'The ticket could not be created. Check the details and retry.')
+    error.value = errorMessage(exception, L('The ticket could not be created. Check the details and retry.', 'مقدرناش نعمل الطلب. راجعي البيانات وجرّبي تاني.'))
   } finally {
     creatingTicket.value = false
   }
@@ -147,7 +150,7 @@ async function sendReply() {
     if (!comment.internal) selected.value.status = isStaff.value ? 'pending_customer' : 'pending_staff'
     await loadTickets({ selectFirst: false })
   } catch (exception) {
-    error.value = errorMessage(exception, 'The reply could not be sent.')
+    error.value = errorMessage(exception, L('The reply could not be sent.', 'الرد متبعتش.'))
   } finally {
     replying.value = false
   }
@@ -161,7 +164,7 @@ async function update(field, value) {
     selected.value = await updateSupportTicket(selected.value.id, { [field]: value })
     await loadTickets({ selectFirst: false })
   } catch (exception) {
-    error.value = errorMessage(exception, 'The ticket update was rejected.')
+    error.value = errorMessage(exception, L('The ticket update was rejected.', 'التعديل اترفض.'))
   } finally {
     updating.value = false
   }
@@ -174,43 +177,43 @@ onMounted(() => loadTickets())
   <section class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-h3 font-semibold text-ink-900">Support center</h2>
-        <p class="mt-1 text-sm text-ink-500">Booking, payment, account, and safety assistance.</p>
+        <h2 class="text-h3 font-semibold text-ink-900">{{ L('Support center', 'المساعدة') }}</h2>
+        <p class="mt-1 text-sm text-ink-500">{{ L('Help with bookings, payments, your account and safety.', 'مساعدة في الحجوزات والدفع والحساب والأمان.') }}</p>
       </div>
-      <button v-if="!isStaff" type="button" class="rounded-sm bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-900" @click="creating = !creating">{{ creating ? 'Cancel' : 'New ticket' }}</button>
+      <button v-if="!isStaff" type="button" class="rounded-sm bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-900" @click="creating = !creating">{{ creating ? L('Cancel', 'إلغاء') : L('New ticket', 'طلب مساعدة جديد') }}</button>
     </div>
 
     <form v-if="creating" class="grid gap-3 rounded-md border border-line-200 bg-surface-100 p-5 sm:grid-cols-2" @submit.prevent="createTicket">
-      <label class="text-sm font-medium text-ink-700">Category
+      <label class="text-sm font-medium text-ink-700">{{ L('Category', 'النوع') }}
         <select v-model="form.category" class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal capitalize"><option v-for="category in categories" :key="category" :value="category">{{ label(category) }}</option></select>
       </label>
-      <label class="text-sm font-medium text-ink-700">Subject
-        <input v-model="form.subject" maxlength="180" required class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal" placeholder="How can we help?">
+      <label class="text-sm font-medium text-ink-700">{{ L('Subject', 'الموضوع') }}
+        <input v-model="form.subject" maxlength="180" required class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal" :placeholder="L('How can we help?', 'نقدر نساعدك في إيه؟')">
       </label>
-      <label class="text-sm font-medium text-ink-700 sm:col-span-2">Details
-        <textarea v-model="form.body" maxlength="10000" rows="4" required class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal" placeholder="Include the relevant booking reference and what happened." />
+      <label class="text-sm font-medium text-ink-700 sm:col-span-2">{{ L('Details', 'التفاصيل') }}
+        <textarea v-model="form.body" maxlength="10000" rows="4" required class="mt-1 block w-full rounded-sm border border-line-200 px-3 py-2.5 font-normal" :placeholder="L('Include the booking reference and what happened.', 'اكتبي رقم الحجز وإيه اللي حصل.')" />
       </label>
-      <button class="w-fit rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="creatingTicket">{{ creatingTicket ? 'Submitting…' : 'Submit ticket' }}</button>
+      <button class="w-fit rounded-sm bg-primary-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50" :disabled="creatingTicket">{{ creatingTicket ? L('Submitting…', 'بنبعت…') : L('Submit ticket', 'ابعتي الطلب') }}</button>
     </form>
 
     <p v-if="error" class="rounded-sm bg-danger/10 px-4 py-3 text-sm font-medium text-danger" role="alert">{{ error }}</p>
 
     <div class="overflow-hidden rounded-md border border-line-200 bg-surface-100">
       <div v-if="isStaff" class="flex gap-3 border-b border-line-200 p-3">
-        <select v-model="filters.status" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="loadTickets()"><option value="">All statuses</option><option v-for="status in statuses" :key="status" :value="status">{{ label(status) }}</option></select>
-        <select v-model="filters.priority" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="loadTickets()"><option value="">All priorities</option><option v-for="priority in priorities" :key="priority" :value="priority">{{ priority }}</option></select>
+        <select v-model="filters.status" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="loadTickets()"><option value="">{{ L('All statuses', 'كل الحالات') }}</option><option v-for="status in statuses" :key="status" :value="status">{{ label(status) }}</option></select>
+        <select v-model="filters.priority" class="rounded-sm border border-line-200 px-3 py-2 text-sm capitalize" @change="loadTickets()"><option value="">{{ L('All priorities', 'كل الأولويات') }}</option><option v-for="priority in priorities" :key="priority" :value="priority">{{ priority }}</option></select>
       </div>
       <div class="grid min-h-[34rem] md:grid-cols-[20rem_1fr]">
         <aside class="border-b border-line-200 md:border-b-0 md:border-e">
-          <p v-if="loading" class="p-5 text-sm text-ink-500">Loading tickets…</p>
-          <p v-else-if="!tickets.length" class="p-5 text-sm text-ink-500">No support tickets yet.</p>
+          <p v-if="loading" class="p-5 text-sm text-ink-500">{{ L('Loading tickets…', 'بنحمّل الطلبات…') }}</p>
+          <p v-else-if="!tickets.length" class="p-5 text-sm text-ink-500">{{ L('No support requests yet. Need help? Start a new one.', 'مفيش طلبات مساعدة لسه. محتاجة مساعدة؟ ابدئي طلب جديد.') }}</p>
           <button v-for="ticket in tickets" :key="ticket.id" type="button" class="block w-full border-b border-line-200 p-4 text-start hover:bg-primary-050" :class="selected?.id === ticket.id ? 'bg-primary-050' : ''" @click="openTicket(ticket)">
-            <span class="flex justify-between gap-2"><strong class="truncate text-sm text-ink-900">{{ ticket.subject }}</strong><span class="text-[10px] font-bold uppercase text-primary-700">{{ ticket.priority }}</span></span>
+            <span class="flex justify-between gap-2"><strong class="truncate text-sm text-ink-900">{{ ticket.subject }}</strong><span class="text-[10px] font-bold uppercase text-primary-700">{{ label(ticket.priority) }}</span></span>
             <span class="mt-1 block text-xs text-ink-500">{{ ticket.reference }} · {{ label(ticket.status) }}</span>
             <span v-if="isStaff" class="mt-1 block truncate text-xs text-ink-500">{{ ticket.requester?.name }}</span>
           </button>
           <button v-if="ticketNextPage" type="button" class="block w-full border-b border-line-200 px-4 py-3 text-sm font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreTickets" @click="loadMoreTickets">
-            {{ loadingMoreTickets ? 'Loading…' : 'Load more tickets' }}
+            {{ loadingMoreTickets ? L('Loading…', 'بنحمّل…') : L('Load more tickets', 'طلبات أكتر') }}
           </button>
         </aside>
 
@@ -226,25 +229,25 @@ onMounted(() => loadTickets())
             </div>
           </header>
           <div class="flex-1 space-y-4 overflow-y-auto bg-surface-50 p-5">
-            <p v-if="loadingTicket" class="py-6 text-center text-sm text-ink-500">Loading ticket…</p>
+            <p v-if="loadingTicket" class="py-6 text-center text-sm text-ink-500">{{ L('Loading ticket…', 'بنحمّل الطلب…') }}</p>
             <div v-for="comment in comments" :key="comment.id" class="rounded-md border p-4" :class="comment.internal ? 'border-dashed border-warning bg-warning/10' : 'border-line-200 bg-surface-100'">
               <div class="flex justify-between gap-3 text-xs"><strong class="text-ink-700">{{ comment.author?.name }}</strong><span class="text-ink-500">{{ date(comment.created_at) }}</span></div>
-              <p v-if="comment.internal" class="mt-1 text-[10px] font-bold uppercase text-warning">Internal note</p>
+              <p v-if="comment.internal" class="mt-1 text-[10px] font-bold uppercase text-warning">{{ L('Internal note', 'ملاحظة داخلية') }}</p>
               <p class="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink-700">{{ comment.body }}</p>
             </div>
             <button v-if="commentNextCursor" type="button" class="mx-auto block rounded-sm border border-line-200 bg-surface-100 px-4 py-2 text-xs font-semibold text-primary-700 disabled:opacity-50" :disabled="loadingMoreComments" @click="loadMoreCommentsPage">
-              {{ loadingMoreComments ? 'Loading…' : 'Load more replies' }}
+              {{ loadingMoreComments ? L('Loading…', 'بنحمّل…') : L('Load more replies', 'ردود أكتر') }}
             </button>
           </div>
           <form v-if="selected.status !== 'closed'" class="border-t border-line-200 p-4" @submit.prevent="sendReply">
-            <textarea v-model="reply" rows="3" maxlength="10000" class="block w-full rounded-sm border border-line-200 px-3 py-2.5 text-sm" placeholder="Write a reply…" />
+            <textarea v-model="reply" rows="3" maxlength="10000" class="block w-full rounded-sm border border-line-200 px-3 py-2.5 text-sm" :placeholder="L('Write a reply…', 'اكتبي ردك…')" />
             <div class="mt-3 flex items-center justify-between gap-3">
-              <label v-if="isStaff" class="flex items-center gap-2 text-xs font-medium text-ink-500"><input v-model="internal" type="checkbox"> Internal note</label><span v-else />
-              <button class="rounded-sm bg-primary-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="!reply.trim() || replying">{{ replying ? 'Sending…' : 'Send reply' }}</button>
+              <label v-if="isStaff" class="flex items-center gap-2 text-xs font-medium text-ink-500"><input v-model="internal" type="checkbox"> {{ L('Internal note', 'ملاحظة داخلية') }}</label><span v-else />
+              <button class="rounded-sm bg-primary-700 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="!reply.trim() || replying">{{ replying ? L('Sending…', 'بنبعت…') : L('Send reply', 'ابعتي الرد') }}</button>
             </div>
           </form>
         </article>
-        <div v-else class="grid place-items-center p-8 text-sm text-ink-500">Select a ticket to view its conversation.</div>
+        <div v-else class="grid place-items-center p-8 text-sm text-ink-500">{{ L('Select a request to view its conversation.', 'اختاري طلب علشان تشوفي المحادثة.') }}</div>
       </div>
     </div>
   </section>

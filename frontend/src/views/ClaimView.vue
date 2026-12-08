@@ -4,6 +4,9 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import { claimableVendors, claimRequestOtp, claimVendor } from '@/services/data'
 import { toast } from '@/lib/toast'
+import { useL } from '@/i18n'
+
+const L = useL()
 
 const q = ref('')
 const rows = ref([])
@@ -23,7 +26,7 @@ async function search() {
     rows.value = await claimableVendors(q.value)
   } catch (error) {
     rows.value = []
-    loadError.value = error.response?.data?.message || 'Business listings are temporarily unavailable.'
+    loadError.value = error.response?.data?.message || L('Business listings are temporarily unavailable.', 'قائمة الأنشطة مش متاحة دلوقتي.')
   } finally {
     loading.value = false
   }
@@ -34,11 +37,11 @@ async function startClaim(v) {
   try {
     const r = await claimRequestOtp(v.id)
     otpInfo.value = r.dev_code
-      ? `Code sent to ${r.masked_phone || 'the listing'} · dev code ${r.dev_code}`
-      : `We sent a code to the business number on this listing (${r.masked_phone || '••••'}).`
+      ? L(`Code sent to ${r.masked_phone || 'the listing'} · dev code ${r.dev_code}`, `الكود اتبعت لـ ${r.masked_phone || 'رقم النشاط'} · كود التجربة ${r.dev_code}`)
+      : L(`We sent a code to the business number on this listing (${r.masked_phone || '••••'}).`, `بعتنا كود لرقم النشاط المسجّل (${r.masked_phone || '••••'}).`)
   } catch (e) {
-    if (e?.response?.status === 409) { toast('That listing was just claimed.'); return }
-    toast(e?.response?.data?.message || 'The verification code could not be sent.')
+    if (e?.response?.status === 409) { toast(L('That listing was just claimed.', 'النشاط ده اتطلب لسه.')); return }
+    toast(e?.response?.data?.message || L('The verification code could not be sent.', 'ماقدرناش نبعت كود التأكيد.'))
     return
   }
   code.value = ''
@@ -46,12 +49,12 @@ async function startClaim(v) {
 }
 
 async function confirmClaim() {
-  if (!/^[0-9]{6}$/.test(code.value)) { toast('Enter the 6-digit code'); return }
+  if (!/^[0-9]{6}$/.test(code.value)) { toast(L('Enter the 6-digit code', 'اكتب الكود المكوّن من 6 أرقام')); return }
   verifying.value = true
   try {
     await claimVendor(otpFor.value.id, code.value)
   } catch (e) {
-    toast(e?.response?.data?.message || 'Invalid or expired code')
+    toast(e?.response?.data?.message || L('Invalid or expired code', 'الكود غلط أو انتهى'))
     verifying.value = false
     return
   }
@@ -69,44 +72,44 @@ async function confirmClaim() {
       <div class="mx-auto grid h-16 w-16 place-items-center rounded-pill" style="background: var(--avail-available-bg)">
         <SvgIcon name="check" :size="30" :style="{ color: 'var(--avail-available-fg)' }" />
       </div>
-      <h1 class="mt-4 font-display text-h2 font-semibold text-ink-900">Claim submitted</h1>
-      <p class="mt-2 text-ink-500"><span class="font-semibold text-ink-900">{{ claimedName }}</span> is now linked to your account and pending Farahna verification.</p>
-      <RouterLink to="/dashboard" class="mt-5 inline-block rounded-pill bg-primary-700 px-6 py-2.5 font-semibold text-white transition hover:bg-primary-900">Go to my console</RouterLink>
+      <h1 class="mt-4 font-display text-h2 font-semibold text-ink-900">{{ L('Claim submitted', 'الطلب اتبعت') }}</h1>
+      <p class="mt-2 text-ink-500"><span class="font-semibold text-ink-900">{{ claimedName }}</span> {{ L('is now linked to your account and pending Farahna verification.', 'اتربط بحسابك ومستني مراجعة فرحنا.') }}</p>
+      <RouterLink to="/dashboard" class="mt-5 inline-block rounded-pill bg-primary-700 px-6 py-2.5 font-semibold text-white transition hover:bg-primary-900">{{ L('Go to my dashboard', 'روح للوحة التحكم') }}</RouterLink>
     </div>
 
     <!-- ownership verification (OTP to the listing's own number) -->
     <div v-else-if="otpFor" class="rounded-lg border border-line-200 bg-surface-100 p-8 shadow-1">
-      <h1 class="font-display text-h2 font-semibold text-ink-900">Verify ownership</h1>
-      <p class="mt-1 text-ink-500">To claim <span class="font-semibold text-ink-900">{{ otpFor.name }}</span>, enter the code we sent to the business's listed phone number. Only the owner of that line can claim the listing.</p>
+      <h1 class="font-display text-h2 font-semibold text-ink-900">{{ L('Verify ownership', 'أكّد إنك صاحب النشاط') }}</h1>
+      <p class="mt-1 text-ink-500">{{ L('To claim', 'عشان تطلب') }} <span class="font-semibold text-ink-900">{{ otpFor.name }}</span>{{ L(", enter the code we sent to the business's listed phone number. Only the owner of that line can claim the listing.", '، اكتب الكود اللي بعتناه لرقم النشاط المسجّل. صاحب الرقم بس هو اللي يقدر يطلب النشاط.') }}</p>
       <p v-if="otpInfo" class="mt-3 rounded-sm bg-primary-050 px-3 py-2 text-[13px] font-semibold text-primary-700">{{ otpInfo }}</p>
       <input v-model="code" inputmode="numeric" maxlength="6" placeholder="••••••"
         class="mt-4 w-full rounded-sm border border-line-200 px-3 py-2.5 text-center text-[20px] tracking-[0.5em]" />
       <div class="mt-4 flex gap-3">
-        <BaseButton :loading="verifying" @click="confirmClaim">Verify &amp; claim</BaseButton>
-        <BaseButton variant="ghost" @click="otpFor = null">Back</BaseButton>
+        <BaseButton :loading="verifying" @click="confirmClaim">{{ L('Verify & claim', 'أكّد واطلب') }}</BaseButton>
+        <BaseButton variant="ghost" @click="otpFor = null">{{ L('Back', 'رجوع') }}</BaseButton>
       </div>
     </div>
 
     <!-- search + list -->
     <template v-else>
-      <h1 class="font-display text-h1 font-semibold text-ink-900">Claim your business</h1>
-      <p class="mt-1 text-ink-500">Already listed on Farahna? Find your business and claim it to manage your profile, inquiries, and bookings.</p>
+      <h1 class="font-display text-h1 font-semibold text-ink-900">{{ L('Claim your business', 'اطلب نشاطك') }}</h1>
+      <p class="mt-1 text-ink-500">{{ L('Already listed on Farahna? Find your business and claim it to manage your profile, inquiries, and bookings.', 'نشاطك موجود على فرحنا؟ دوّر عليه واطلبه عشان تدير صفحتك والاستفسارات والحجوزات.') }}</p>
 
       <div class="mt-5 flex items-center gap-2 rounded-pill border border-line-200 bg-surface-100 py-1.5 pe-1.5 ps-5 shadow-1 focus-within:border-primary-500">
         <SvgIcon name="search" :size="18" class="text-ink-300" />
-        <input v-model="q" @keyup.enter="search" placeholder="Search your business name…" class="flex-1 bg-transparent py-2 text-[15px] text-ink-900 outline-none placeholder:text-ink-300" />
-        <BaseButton @click="search">Search</BaseButton>
+        <input v-model="q" @keyup.enter="search" :placeholder="L('Search your business name…', 'دوّر باسم نشاطك…')" class="flex-1 bg-transparent py-2 text-[15px] text-ink-900 outline-none placeholder:text-ink-300" />
+        <BaseButton @click="search">{{ L('Search', 'بحث') }}</BaseButton>
       </div>
 
-      <div v-if="loading" class="mt-6 text-center text-ink-500">Searching…</div>
+      <div v-if="loading" class="mt-6 text-center text-ink-500">{{ L('Searching…', 'بندوّر…') }}</div>
 
       <div v-else-if="loadError" class="mt-6 rounded-md border border-danger/30 bg-danger/10 p-4 text-center text-danger" role="alert">
         {{ loadError }}
       </div>
 
       <div v-else-if="!rows.length" class="mt-6 rounded-md border border-dashed border-line-200 p-8 text-center text-ink-500">
-        No unclaimed listings match. Try a different name, or
-        <RouterLink to="/join" class="font-semibold text-primary-700">add a new listing</RouterLink>.
+        {{ L('No unclaimed listings match. Try a different name, or', 'مافيش نشاط بالاسم ده. جرّب اسم تاني، أو') }}
+        <RouterLink to="/join" class="font-semibold text-primary-700">{{ L('add a new listing', 'سجّل نشاط جديد') }}</RouterLink>.
       </div>
 
       <div v-else class="mt-6 space-y-3">
@@ -118,7 +121,7 @@ async function confirmClaim() {
               <SvgIcon name="pin" :size="13" /> {{ v.area }}<span v-if="v.address" class="text-ink-300"> · {{ v.address }}</span>
             </p>
           </div>
-          <BaseButton variant="secondary" @click="startClaim(v)">This is my business</BaseButton>
+          <BaseButton variant="secondary" @click="startClaim(v)">{{ L('This is my business', 'ده نشاطي') }}</BaseButton>
         </div>
       </div>
     </template>
