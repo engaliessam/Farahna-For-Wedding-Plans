@@ -33,6 +33,7 @@ export const useDiscoveryStore = defineStore('discovery', {
       this.price_max = query.price_max ? String(query.price_max) : ''
       this.guests = query.guests ? String(query.guests) : ''
       this.available_on = query.available_on ? String(query.available_on) : ''
+      this.view = query.view === 'map' ? 'map' : 'grid'
     },
     toQuery() {
       const query = {}
@@ -42,6 +43,8 @@ export const useDiscoveryStore = defineStore('discovery', {
         if (key === 'sort' && value === 'recommended') continue
         query[key] = String(value)
       }
+      // The map view is part of the link too, so a shared "?view=map" opens the map.
+      if (this.view === 'map') query.view = 'map'
       return query
     },
     async load() {

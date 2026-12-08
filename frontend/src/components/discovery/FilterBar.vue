@@ -117,11 +117,11 @@ const resultWord = (n) => (locale.value === 'ar' ? arabicCount(n, 'نتيجة', 
             <SvgIcon name="chevD" :size="14" class="pointer-events-none absolute top-1/2 -translate-y-1/2 text-ink-300" style="inset-inline-end: 10px;" />
           </div>
           <div class="flex rounded-pill bg-primary-050 p-1">
-            <button @click="store.view = 'grid'" :aria-label="L('Grid', 'شبكة')"
+            <button @click="store.view = 'grid'; apply()" :aria-label="L('Grid', 'شبكة')"
               :class="['flex items-center gap-1.5 rounded-pill px-2.5 py-1.5 text-[13px] font-semibold transition', store.view === 'grid' ? 'bg-surface-100 text-primary-700 shadow-1' : 'text-ink-500']">
               <SvgIcon name="grid" :size="16" /><span class="hidden sm:inline">{{ L('Grid', 'شبكة') }}</span>
             </button>
-            <button @click="store.view = 'map'" :aria-label="L('Map', 'خريطة')"
+            <button @click="store.view = 'map'; apply()" :aria-label="L('Map', 'خريطة')"
               :class="['flex items-center gap-1.5 rounded-pill px-2.5 py-1.5 text-[13px] font-semibold transition', store.view === 'map' ? 'bg-surface-100 text-primary-700 shadow-1' : 'text-ink-500']">
               <SvgIcon name="map" :size="16" /><span class="hidden sm:inline">{{ L('Map', 'خريطة') }}</span>
             </button>

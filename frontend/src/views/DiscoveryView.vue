@@ -28,8 +28,15 @@ const sync = () => {
   track('discovery_view', { category: store.category, q: store.q })
 }
 
+// Switching grid/map only changes ?view, so it must not refetch the results.
+const searchKey = () => {
+  const rest = { ...route.query }
+  delete rest.view
+  return JSON.stringify([route.params.category, rest])
+}
 onMounted(sync)
-watch(() => [route.params.category, JSON.stringify(route.query)], sync)
+watch(searchKey, sync)
+watch(() => route.query.view, (view) => { store.view = view === 'map' ? 'map' : 'grid' })
 </script>
 
 <template>

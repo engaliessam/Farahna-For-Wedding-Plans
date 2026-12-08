@@ -34,7 +34,7 @@ const SLUG_IMG = {
 // Bump this when photos in public/img are replaced: older builds told browsers to
 // cache /img/*.jpg for 7 days as "immutable", so a new URL is the only way to make
 // browsers fetch the new file instead of the old placeholder.
-export const IMG_VERSION = '2'
+export const IMG_VERSION = '4'
 export const img = (name) => `/img/${name}.jpg?v=${IMG_VERSION}`
 const versioned = (url) => (url.startsWith('/img/') && !url.includes('?') ? `${url}?v=${IMG_VERSION}` : url)
 
