@@ -4,6 +4,7 @@ x-app-environment: &app-environment
   APP_ENV: ${APP_ENV:-local}
   APP_DEBUG: ${APP_DEBUG:-false}
   APP_KEY: ${APP_KEY:-}
+  APP_PREVIOUS_KEYS: ${APP_PREVIOUS_KEYS:-}
   APP_URL: ${APP_URL:-http://localhost:8080}
   APP_LOCALE: ${APP_LOCALE:-ar}
   APP_FALLBACK_LOCALE: ${APP_FALLBACK_LOCALE:-en}

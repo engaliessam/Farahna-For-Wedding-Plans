@@ -78,6 +78,9 @@ jobs:
       - name: Audit PHP dependencies
         run: composer audit --locked --no-interaction
 
+      - name: Generate a throwaway app key
+        run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
       - name: Validate MySQL migrations
         run: php artisan migrate:fresh --force
 
